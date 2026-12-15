@@ -1,0 +1,334 @@
+/* =========================================================
+   Yeniliklər (önizləmə): parıltı, sosial şəbəkələr,
+   nəticə kartı
+   ========================================================= */
+
+/* ---------- 1. Düymə yazılarının parıltısı ---------- */
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn) {
+  --km-glow: var(--primary);
+  /* Düzbucaqlı çərçivə əvvəldən görünür */
+  outline: 1.5px solid color-mix(in srgb, var(--primary-light) 40%, transparent);
+  outline-offset: 3px;
+  transition: text-shadow 0.25s ease, color 0.25s ease, outline-color 0.25s ease, outline-offset 0.25s ease, box-shadow 0.25s ease;
+}
+
+/* Üzərinə gələndə: parlayan yazı + arxa fonda düzbucaqlı çərçivə */
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):is(:hover, :focus-visible) {
+  animation: km-glow 1.6s ease-in-out infinite;
+  outline-color: var(--primary-light);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 14%, transparent), 0 0 18px -2px color-mix(in srgb, var(--primary) 55%, transparent);
+}
+
+/* Basılan an — daha güclü işıq və sıx çərçivə */
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):is(:active, .km-pressed) {
+  animation: none;
+  text-shadow:
+    0 0 4px var(--km-glow),
+    0 0 12px var(--km-glow),
+    0 0 24px color-mix(in srgb, var(--km-glow) 60%, transparent);
+  outline-color: var(--accent);
+  outline-width: 2px;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 24px -2px color-mix(in srgb, var(--accent) 60%, transparent);
+}
+
+@keyframes km-glow {
+  0%, 100% {
+    text-shadow:
+      0 0 2px color-mix(in srgb, var(--km-glow) 70%, transparent),
+      0 0 8px color-mix(in srgb, var(--km-glow) 35%, transparent);
+  }
+  50% {
+    text-shadow:
+      0 0 4px var(--km-glow),
+      0 0 14px color-mix(in srgb, var(--km-glow) 75%, transparent),
+      0 0 26px color-mix(in srgb, var(--km-glow) 40%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):is(:hover, :focus-visible) {
+    animation: none;
+    text-shadow: 0 0 4px var(--km-glow), 0 0 12px color-mix(in srgb, var(--km-glow) 50%, transparent);
+    transition: none;
+  }
+}
+
+[data-theme="dark"] :is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn),
+:is(.btn-primary) {
+  --km-glow: currentColor;
+}
+
+/* Ümumi xətt ikonları */
+.km-ico {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ---------- Dil seçimi: AZ / EN / RU ---------- */
+.lang-switch {
+  display: inline-flex;
+  padding: 3px;
+  gap: 2px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+
+.lang-switch button {
+  min-width: 36px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font: 600 0.78rem/1 var(--font-mono);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.lang-switch button:hover,
+.lang-switch button:focus-visible {
+  color: var(--text);
+}
+
+.lang-switch button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #fff;
+}
+
+@media (max-width: 420px) {
+  .lang-switch button { min-width: 30px; padding: 6px 5px; }
+}
+
+/* Tərcümə bitənə qədər səhifə bir anlıq gizlənir */
+.i18n-pending body { visibility: hidden; }
+
+/* Space Grotesk kiril hərflərini dəstəkləmir — rus dilində başlıqlar IBM Plex Sans ilə */
+html[lang="ru"] {
+  --font-display: "IBM Plex Sans", system-ui, sans-serif;
+}
+
+/* ---------- 2. Footer: sosial şəbəkələr ---------- */
+.km-social {
+  margin-top: 20px;
+}
+
+.km-social-title {
+  margin-bottom: 10px;
+}
+
+.km-social-list {
+  display: flex;
+  gap: 10px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.km-social-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 500;
+  font-size: 0.92rem;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s var(--ease-out), text-shadow 0.25s;
+}
+
+.km-social-link svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.km-social-link:hover,
+.km-social-link:focus-visible {
+  transform: translateY(-2px);
+  animation: km-glow 1.6s ease-in-out infinite;
+}
+
+.km-social-link.is-instagram:hover { border-color: #E1306C; color: #E1306C; }
+.km-social-link.is-facebook:hover { border-color: #1877F2; color: #1877F2; }
+[data-theme="dark"] .km-social-link.is-facebook:hover { color: #5B9DFF; border-color: #5B9DFF; }
+
+/* ---------- 3. Nəticə kartı ---------- */
+/* Kart nəticənin içində, birbaşa göstərilir */
+.km-card-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+  margin: 8px 0 24px;
+}
+
+/* Ətraflı nəticə: əvvəlcədən yığılı */
+.km-details {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 0 18px;
+}
+
+.km-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 0;
+  font-weight: 600;
+  cursor: pointer;
+  list-style: none;
+}
+
+.km-details > summary::-webkit-details-marker { display: none; }
+
+.km-details > summary::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg) translateY(-3px);
+  transition: transform 0.25s var(--ease-out);
+  flex: none;
+}
+
+.km-details[open] > summary::after {
+  transform: rotate(-135deg) translateY(-3px);
+}
+
+.km-details[open] > summary {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.km-details[open] {
+  padding-bottom: 18px;
+}
+
+/* Bölmə başlıqlarındakı "/ 01", "/ 02" nömrələri götürülür */
+.section:not(.cabinet) .section-head h2::before {
+  content: none !important;
+  display: none !important;
+}
+
+/* Telefonda "sürüklə" mənasızdır — yalnız "PDF faylını seç" qalır */
+@media (hover: none) and (pointer: coarse) {
+  .km-drag-hint { display: none; }
+}
+
+.km-card-preview {
+  background: var(--soft);
+  border-radius: 12px;
+  padding: 14px;
+  display: grid;
+  place-items: center;
+}
+
+.km-card-preview img {
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+.km-group + .km-group {
+  margin-top: 22px;
+}
+
+.km-group-title {
+  margin: 0 0 10px;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.km-choice {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.km-dl-btn,
+.km-share-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--text);
+  font: inherit;
+  font-weight: 500;
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+}
+
+.km-dl-btn:hover,
+.km-share-btn:hover {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, var(--card));
+}
+
+.km-dl-btn[aria-pressed="true"] {
+  border-color: var(--primary);
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--card));
+}
+
+[data-theme="dark"] .km-dl-btn[aria-pressed="true"] { color: var(--primary-light); }
+
+.km-share-btn svg,
+.km-dl-btn svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.km-share-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.km-share-grid .km-share-btn {
+  justify-content: flex-start;
+}
+
+.km-copy {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.km-copy input {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+}
+
+.km-note {
+  margin: 12px 0 0;
+  font-size: 0.84rem;
+  color: var(--muted);
+}
+
+@media (max-width: 760px) {
+  .km-card-body { grid-template-columns: 1fr; }
+}
