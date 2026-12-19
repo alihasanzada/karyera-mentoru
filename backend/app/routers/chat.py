@@ -1,21 +1,17 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
+from app.db.database import get_db
 from app.db.db_models import User
 from app.deps import current_user
-from app.models.schemas import ChatRequest, ChatResponse
-from app.services.ai_analyzer import AIAnalysisError
-from app.services.chat import chat_reply
+from app.models.schemas import ChatRequest, ChatResponse, MentorRequest
+from app.routers.mentor import ask_mentor
 
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
 
-# Login is required so anonymous visitors cannot spend the Gemini quota.
 @router.post("", response_model=ChatResponse)
-async def chat(body: ChatRequest, _user: User = Depends(current_user)):
-    try:
-        reply = await chat_reply(body.messages)
-    except AIAnalysisError as e:
-        raise HTTPException(status_code=e.status_code, detail=str(e))
-    if not reply:
-        raise HTTPException(status_code=502, detail="AI boş cavab qaytardı. Yenidən cəhd et.")
-    return ChatResponse(reply=reply)
+async def chat(body: ChatRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    # Earlier designs submit the full conversation. The account's saved history is authoritative.
+    reply = await ask_mentor(MentorRequest(question=body.messages[-1].text), user, db)
+    return ChatResponse(reply=reply.answer)

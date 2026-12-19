@@ -69,9 +69,11 @@ def test_norm_folds_azerbaijani_letters():
 
 
 def test_quote_support():
-    tokens = set(norm(SAMPLE).split())
-    assert quote_supported("Reduced false positives by 35%", tokens)
-    assert not quote_supported("Led a team of 40 engineers at Google", tokens)
+    normalized = norm(SAMPLE)
+    assert quote_supported("Reduced false positives by 35%", normalized)
+    assert not quote_supported("Led a team of 40 engineers at Google", normalized)
+    assert not quote_supported("false reduced positives by 35", normalized)
+    assert not quote_supported(" ".join(["Python"] * 13), norm("Python " * 13))
 
 
 def test_code_checks_on_sample():
@@ -139,6 +141,7 @@ def test_cache_roundtrip_without_filename():
 
     result = assemble_evaluation(SAMPLE, "cybersecurity", "private-name.pdf", 1, _llm("Reduced false positives by 35%"), _match())
     put_cached(db, "k" * 64, result)
+    db.commit()
     assert "private-name" not in db.get(EvaluationCache, "k" * 64).result_json
 
     again = get_cached(db, "k" * 64, "other.pdf", 2)

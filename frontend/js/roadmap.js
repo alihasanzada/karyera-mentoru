@@ -117,118 +117,11 @@ function rmCareerGap(d) {
   </section>`;
 }
 
-// ===== Ortaq irəliləyiş formatı =====
-// frontend/js/roadmap.js və dizayn/js/script.js bu blokun eyni nüsxəsini saxlayır
-// (frontend/tests/shared-progress.test.cjs ikisinin eyni olduğunu yoxlayır).
-// Açar: karyera_progress_<evaluation_id>. Dəyər: {"version":2,"done":{"<faza>-<i>":"<imza>"}}.
-// İmza tapşırığın məzmunundan (faza, gün, başlıq) çıxarılır: plan yenidən yaradılanda
-// köhnə işarələr yeni tapşırığa keçmir. Köhnə formatlar (imzasız):
-//   / səhifəsi: karyera_progress_<id> = {"foundation-0": true}
-//   /dizayn/:   plan_api_<id>         = ["foundation-0"]
-const SharedProgress = (() => {
-  const VERSION = 2;
-  const key = (id) => `karyera_progress_${id}`;
-  const dizaynKey = (id) => `plan_api_${id}`;
-  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-
-  function parse(raw) {
-    if (raw === null || raw === undefined) return { ok: true, value: null };
-    try { return { ok: true, value: JSON.parse(raw) }; } catch (e) { return { ok: false, value: null }; }
-  }
-
-  function signature(phaseKey, task) {
-    const text = `${phaseKey}|${task.day}|${task.title}`;
-    let h = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    return h.toString(16);
-  }
-
-  // Plandakı bütün tapşırıqlar: id -> imza
-  function signatures(roadmap) {
-    const out = new Map();
-    if (!roadmap || !roadmap.generated) return out;
-    roadmap.roadmap.forEach((p) => p.tasks.forEach((t, i) => out.set(`${p.key}-${i}`, signature(p.key, t))));
-    return out;
-  }
-
-  function save(roadmap, done, io) {
-    return io.write(key(roadmap.evaluation_id), JSON.stringify({ version: VERSION, done }));
-  }
-
-  // Cari plana uyğun təsdiqlənmiş tamamlanmış tapşırıqlar (id -> imza); lazım olsa köhnə formatı köçürür.
-  // io: { read(key), write(key, value) -> bool, remove(key) }
-  function load(roadmap, io) {
-    const id = roadmap.evaluation_id;
-    const sigs = signatures(roadmap);
-    const shared = parse(io.read(key(id)));
-    if (!shared.ok) return {}; // zədəli qeyd: təxmin etmirik, növbəti yazıda üzərinə yazılır
-    const doc = shared.value;
-
-    if (isObject(doc) && doc.version === VERSION && isObject(doc.done)) {
-      io.remove(dizaynKey(id)); // yeni qeyd varsa, köhnə /dizayn/ qeydi artıq etibarsızdır
-      const verified = {};
-      Object.keys(doc.done).forEach((task) => { if (sigs.get(task) === doc.done[task]) verified[task] = doc.done[task]; });
-      return verified;
-    }
-    if (!sigs.size) return {}; // plan yoxdur: tapşırığı eyniləşdirmək olmaz
-
-    // Köhnə formatlar. Tapşırıq yalnız plandakı mövcud ID ilə eyniləşdirilir.
-    // / səhifəsi planı yenidən yaradanda öz qeydini sıfırlayır, ona görə onun qeydi etibarlıdır.
-    // /dizayn/ qeydi, / qeydi də varsa, yoxlanıla bilməz (plan arada dəyişmiş ola bilər): atılır.
-    let ids = [];
-    if (isObject(doc)) {
-      ids = Object.keys(doc).filter((k) => doc[k] === true);
-    } else if (doc === null) {
-      const old = parse(io.read(dizaynKey(id)));
-      if (!old.ok) return {};
-      if (!Array.isArray(old.value)) return {};
-      ids = old.value.filter((k) => typeof k === "string");
-    } else {
-      return {};
-    }
-    const migrated = {};
-    ids.forEach((task) => { if (sigs.has(task)) migrated[task] = sigs.get(task); });
-    if (save(roadmap, migrated, io)) io.remove(dizaynKey(id));
-    return migrated;
-  }
-
-  // Bir tapşırığı işarələ/götür. Digər tapşırıqların vəziyyəti cari plana görə yenidən yoxlanılır.
-  function setTasks(roadmap, changes, io) {
-    const sigs = signatures(roadmap);
-    const done = load(roadmap, io);
-    Object.keys(changes).forEach((task) => {
-      if (changes[task] && sigs.has(task)) done[task] = sigs.get(task);
-      else delete done[task];
-    });
-    save(roadmap, done, io);
-    return done;
-  }
-
-  // Plan yenidən yaradılanda: bütün irəliləyişi sıfırla
-  function reset(evaluationId, io) {
-    io.remove(dizaynKey(evaluationId));
-    return io.write(key(evaluationId), JSON.stringify({ version: VERSION, done: {} }));
-  }
-
-  return { key, signature, signatures, load, setTasks, reset };
-})();
-
-const rmIo = {
-    read(key) { try { return localStorage.getItem(key); } catch { return null; } },
-    write(key, value) { try { localStorage.setItem(key, value); return true; } catch { return false; } },
-    remove(key) { try { localStorage.removeItem(key); } catch { } },
-};
-
-const rmLoadProgress = (d) => SharedProgress.load(d, rmIo);
-
 function rmStats(d) {
-    const done = rmLoadProgress(d);
+    const done = new Set(d.completed_task_ids || []);
     const phases = d.roadmap.map((p) => {
         const total = p.tasks.length;
-        const n = p.tasks.filter((_, i) => done[`${p.key}-${i}`]).length;
+        const n = p.tasks.filter((_, i) => done.has(`${p.key}-${i}`)).length;
         return { key: p.key, total, done: n, pct: total ? Math.round((100 * n) / total) : 0 };
     });
     const total = phases.reduce((a, p) => a + p.total, 0);
@@ -238,19 +131,23 @@ function rmStats(d) {
 
 function rmPhase(p, d, stats) {
     const ps = stats.phases.find((x) => x.key === p.key);
-    const done = rmLoadProgress(d);
+    const done = new Set(d.completed_task_ids || []);
 
     const byDay = {};
-    p.tasks.forEach((t, i) => { (byDay[t.day] = byDay[t.day] || []).push({ t, i }); });
+    const legacy = d.format === "legacy_weekly";
+    p.tasks.forEach((t, i) => {
+        const period = legacy ? t.week : t.day;
+        (byDay[period] = byDay[period] || []).push({ t, i });
+    });
 
     const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).map((w) => `
     <div>
-      <h4 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">Gün ${w}</h4>
+      <h4 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">${legacy ? "Həftə" : "Gün"} ${w}</h4>
       <ul class="space-y-2">
         ${byDay[w].map(({ t, i }) => `
           <li class="border border-slate-200 rounded-lg p-3">
             <label class="flex items-start gap-3 cursor-pointer">
-              <input type="checkbox" data-task="${p.key}-${i}" class="mt-1 h-4 w-4 accent-indigo-600" ${done[`${p.key}-${i}`] ? "checked" : ""}>
+              <input type="checkbox" data-task="${p.key}-${i}" class="mt-1 h-4 w-4 accent-indigo-600" ${done.has(`${p.key}-${i}`) ? "checked" : ""}>
               <div class="min-w-0">
                 <div class="text-sm font-medium">${esc(t.title)}</div>
                 <p class="text-sm text-slate-600 mt-1">${esc(t.details)}</p>
@@ -282,7 +179,7 @@ function rmPlan(d) {
       <h2 class="text-lg font-semibold">7/14/21 günlük plan</h2>
       <p class="text-sm text-slate-500 mt-1 mb-5">AI bacarıq boşluğu nəticəsinə əsasən fərdi plan və resurs tövsiyələri hazırlayacaq.</p>
       <button data-rm-generate ${rmBusy() ? "disabled" : ""} class="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-sm font-medium">Yol xəritəsi yarat</button>
-      <p id="rm-status" class="text-sm mt-3"></p>
+      <p id="rm-status" role="status" class="text-sm mt-3"></p>
     </section>`;
     }
 
@@ -290,10 +187,9 @@ function rmPlan(d) {
     return `<section class="${CARD} p-6 space-y-4">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
-          <h2 class="text-lg font-semibold">7/14/21 günlük plan</h2>
+          <h2 class="text-lg font-semibold">${d.format === "legacy_weekly" ? "Saxlanılmış 30/60/90 günlük plan" : "7/14/21 günlük plan"}</h2>
           <p class="text-sm text-slate-600 mt-1">${esc(d.summary)}</p>
         </div>
-        <button data-rm-generate ${rmBusy() ? "disabled" : ""} class="text-sm text-indigo-600 hover:text-indigo-800 disabled:opacity-50 font-medium whitespace-nowrap">Yenidən yarat</button>
       </div>
       <div>
         <div class="flex justify-between text-sm mb-1">
@@ -302,7 +198,7 @@ function rmPlan(d) {
         </div>
         <div id="rm-overall-bar">${progressBar(stats.overall)}</div>
       </div>
-      <p id="rm-status" class="text-sm"></p>
+      <p id="rm-status" role="status" class="text-sm"></p>
     </section>
     ${d.roadmap.map((p) => rmPhase(p, d, stats)).join("")}`;
 }
@@ -340,31 +236,31 @@ const rmSetButtons = (disabled) =>
 
 async function rmGenerate() {
     const current = rmData;
-    if (!current || rmGenerating !== null) return;
-    if (current.generated && !confirm("Plan yenidən yaradılsın? Tapşırıqlar üzrə irəliləyiş sıfırlanacaq.")) return;
+    if (!current || current.generated || rmGenerating !== null) return;
+    const token = routeToken;
+    const epoch = sessionEpoch;
 
     rmGenerating = current.evaluation_id;
     rmSetButtons(true);
     const started = Date.now();
     rmSetStatus("AI plan hazırlayır...");
     const ticker = setInterval(() => {
-        if (rmBusy()) rmSetStatus(`AI plan hazırlayır... ${Math.round((Date.now() - started) / 1000)} san`);
+        if (token === routeToken && rmBusy()) rmSetStatus(`AI plan hazırlayır... ${Math.round((Date.now() - started) / 1000)} san`);
     }, 1000);
 
     try {
         const fresh = await api("/api/roadmap/" + current.evaluation_id, { method: "POST" }, 180000);
-        SharedProgress.reset(current.evaluation_id, rmIo);
-        // Ignore the answer if the user has since opened another evaluation's roadmap.
-        if (rmData && rmData.evaluation_id === current.evaluation_id) {
-            rmData = fresh;
-            if (currentRoute() === "roadmap") rmPaint();
-        }
+        if (token !== routeToken || rmData !== current) return;
+        rmData = fresh;
+        rmPaint();
     } catch (e) {
-        rmSetStatus(e.message, true);
+        if (token === routeToken) rmSetStatus(e.message, true);
     } finally {
         clearInterval(ticker);
-        rmGenerating = null;
-        rmSetButtons(false);
+        if (epoch === sessionEpoch) {
+            rmGenerating = null;
+            rmSetButtons(false);
+        }
     }
 }
 
@@ -377,11 +273,28 @@ function rmBind() {
         if (ev.target.closest("[data-rm-generate]")) rmGenerate();
     });
 
-    view.addEventListener("change", (ev) => {
+    view.addEventListener("change", async (ev) => {
         const box = ev.target.closest("input[data-task]");
-        if (!box || !rmData) return;
-        SharedProgress.setTasks(rmData, { [box.dataset.task]: box.checked }, rmIo);
-        rmUpdateProgress();
+        const current = rmData;
+        if (!box || !current) return;
+        const boxes = [...view.querySelectorAll("input[data-task]")];
+        boxes.forEach((item) => { item.disabled = true; });
+        try {
+            const fresh = await api("/api/roadmap/" + current.evaluation_id + "/tasks/" + box.dataset.task, {
+                method: "PUT",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ completed: box.checked }),
+            });
+            if (rmData !== current || !box.isConnected) return;
+            rmData = fresh;
+            rmUpdateProgress();
+        } catch (error) {
+            if (!box.isConnected) return;
+            box.checked = !box.checked;
+            rmSetStatus(error.message, true);
+        } finally {
+            boxes.forEach((item) => { item.disabled = false; });
+        }
     });
 }
 
@@ -416,7 +329,9 @@ async function renderRoadmap() {
     }
 
     try {
-        rmData = await api("/api/roadmap/" + encodeURIComponent(evaluationId));
+        const fresh = await api("/api/roadmap/" + encodeURIComponent(evaluationId));
+        if (t !== routeToken) return;
+        rmData = fresh;
     } catch (e) {
         if (t === routeToken) showError(e.message);
         return;

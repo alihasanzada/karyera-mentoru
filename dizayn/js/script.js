@@ -201,13 +201,19 @@ function showToast(message, type = "success") {
 // ===== API rejimi (backend ilə əlaqə) =====
 // Sayt backend tərəfindən açılanda (http://…/dizayn/) real API istifadə olunur:
 // qeydiyyat/giriş, CV analizi, tarixçə və 7/14/21 günlük plan.
-// Fayl kimi açılanda (file://) və ya backend cavab vermədikdə demo rejim qalır.
-let apiMode = false;
+// Yalnız fayl kimi açılanda (file://) prototip məlumatı işləyir.
+const apiMode = location.protocol !== "file:";
+document.documentElement.classList.toggle("api-mode", apiMode);
 let apiChecked = false;
-let apiUser = null; // {id, email, name, surname, major, premium}
+let apiUser = null; // server hesabı və profili
 let apiFields = []; // /api/match/fields
 let apiHistory = []; // /api/history (yalnız qiymətləndirmələr)
 const apiRoadmaps = new Map(); // evaluation_id → /api/roadmap cavabı
+let accountEpoch = 0;
+let historyRead = null;
+let stopApiEvaluation = null;
+const roadmapReads = new Map();
+const roadmapWrites = new Set();
 
 class ApiError extends Error {
   constructor(message, status, detail) {
@@ -218,6 +224,8 @@ class ApiError extends Error {
 }
 
 async function api(path, options = {}, timeoutMs = 60000) {
+  const owner = apiUser;
+  const epoch = accountEpoch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -229,11 +237,19 @@ async function api(path, options = {}, timeoutMs = 60000) {
         const data = await res.json();
         detail = data.detail;
         if (typeof detail === "string") message = detail;
-        else if (Array.isArray(detail) && detail.length) message = validationMessage(detail[0]);
+        else if (res.status === 422 && Array.isArray(detail) && detail.length) message = validationMessage(detail[0]);
+        else if (res.status === 422) message = "Daxil etdiyin məlumatın formatını və uzunluğunu yoxla.";
       } catch (error) {
         // Cavab JSON deyil — ümumi mesaj qalır
       }
-      throw new ApiError(message, res.status, detail);
+      if (res.status === 401 && owner && epoch === accountEpoch && !path.startsWith("/api/auth/")) {
+        clearAccountState();
+        renderUser();
+        updateView();
+      }
+      const error = new ApiError(message, res.status, detail);
+      error.retryAfter = Number(res.headers?.get("Retry-After"));
+      throw error;
     }
     return await res.json();
   } catch (error) {
@@ -254,28 +270,52 @@ const SIGNUP_FIELD_IDS = {
   specialty_id: "reg-major",
   consent: "reg-consent",
 };
-const SIGNUP_FIELD_NAMES = {
+const VALIDATION_FIELD_NAMES = {
   first_name: "Ad", last_name: "Soyad", email: "E-poçt", password: "Şifrə", specialty_id: "İxtisas",
+  name: "Ad", surname: "Soyad", field_id: "İxtisas", education: "Təhsil", interests: "Maraqlar", skills: "Bacarıqlar",
 };
 
 function validationMessage(err) {
-  const field = Array.isArray(err.loc) ? err.loc[err.loc.length - 1] : "";
-  const name = SIGNUP_FIELD_NAMES[field] || "Sahə";
+  const field = Array.isArray(err.loc) ? err.loc[1] : "";
+  const name = VALIDATION_FIELD_NAMES[field] || "Sahə";
   if (err.type === "string_too_short") return `${name} çox qısadır (minimum ${err.ctx?.min_length ?? ""} simvol).`;
+  if (field === "skills" && err.type === "too_long") return "Ən çox 24 bacarıq əlavə et.";
   if (err.type === "string_too_long") return `${name} çox uzundur (maksimum ${err.ctx?.max_length ?? ""} simvol).`;
   if (field === "email") return "Düzgün e-poçt ünvanı yaz.";
   if (field === "consent") return "Davam etmək üçün razılığını təsdiqlə.";
-  if (field === "specialty_id") return "İxtisasını siyahıdan seç.";
+  if (field === "specialty_id" || field === "field_id") return "İxtisasını siyahıdan seç.";
   if (err.type === "missing") return `${name} boş ola bilməz.`;
   return `${name} düzgün doldurulmayıb.`;
 }
 
-function postJson(path, body) {
+function sendJson(path, body, method = "POST", timeoutMs) {
   return api(path, {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
-  });
+  }, timeoutMs);
+}
+
+function makeApiUser(me, profile = {}) {
+  return {
+    id: me.id, email: me.email,
+    name: profile.name ?? me.first_name ?? "",
+    surname: profile.surname ?? me.last_name ?? "",
+    major: profile.field_id ?? me.specialty_id ?? "",
+    education: profile.education || "",
+    interests: profile.interests || "",
+    skills: profile.skills || [],
+  };
+}
+
+async function signedInUser(me) {
+  try {
+    return makeApiUser(me, await api("/api/profile"));
+  } catch (error) {
+    if (error.status === 401) throw error;
+    showToast(error.message, "error");
+    return makeApiUser(me);
+  }
 }
 
 // Server rejimində CV məxfilik mətnləri (backend davranışına uyğun; kök səhifədəki mətnlə eyni)
@@ -284,48 +324,7 @@ const CV_PRIVACY_NOTE =
   "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Saytda silmə düyməsi yoxdur; ətraflı məlumat FAQ-dadır.";
 const CV_FILE_HINT = "Yalnız PDF, maksimum 5 MB. Analiz üçün serverə göndərilir — aşağıdakı məxfilik qeydinə bax.";
 const CV_PRIVACY_FAQ =
-  "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Saytda tarixçəni və ya hesabı silmə düyməsi yoxdur: tarixçə qeydi yalnız serverə göndərilən silmə sorğusu ilə silinir və onunla birlikdə yol xəritəsi də silinir, analiz keşindəki nüsxə isə silinmir. Real şəxsi məlumatları yükləməzdən əvvəl bunu nəzərə al.";
-
-// Backend varmı? (/health)
-const apiReady = (async () => {
-  if (location.protocol === "file:") return false;
-  try {
-    const health = await api("/health", {}, 5000);
-    apiMode = health.status === "ok";
-  } catch (error) {
-    apiMode = false;
-  }
-  return apiMode;
-})().finally(() => {
-  apiChecked = true;
-});
-
-// API rejimində ad, soyad və ixtisas serverdədir (/api/auth/me). Brauzerdə yalnız demo Premium
-// qeydi saxlanır; köhnə brauzer profil məlumatı serverə heç vaxt avtomatik yazılmır.
-function readProfile(email) {
-  try {
-    return JSON.parse(readStorage(`profil:${email}`)) || {};
-  } catch (error) {
-    return {};
-  }
-}
-
-function writeProfile(email, changes) {
-  writeStorage(`profil:${email}`, JSON.stringify({ ...readProfile(email), ...changes }));
-}
-
-// Köhnə hesabda server profil sahələri boş ola bilər — istifadəçi onları profildən doldurur
-function makeApiUser(me) {
-  const profile = readProfile(me.email);
-  return {
-    id: me.id,
-    email: me.email,
-    name: me.first_name || "",
-    surname: me.last_name || "",
-    major: me.specialty_id || "",
-    premium: Boolean(profile.premium),
-  };
-}
+  "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Saytda tarixçəni və ya hesabı silmə düyməsi yoxdur: tarixçə qeydi yalnız serverə göndərilən silmə sorğusu ilə silinir və onunla birlikdə yol xəritəsi də silinir, analiz keşindəki nüsxə isə silinmir. Beta sınağında uydurma məlumatla hazırlanmış CV istifadə et.";
 
 // Başlıqda göstərmək üçün: ad boşdursa e-poçtun ilk hissəsi (yalnız göstərmək üçün, yadda saxlanmır)
 function userLabel(user) {
@@ -354,9 +353,13 @@ function fromEvaluation(data, id, createdAt) {
     file: data.filename,
     major: data.field_id,
     majorName: data.field_name,
+    majorRole: apiFields.find((field) => field.id === data.field_id)?.role,
     total: data.overall_score,
     scores: cats.map((c) => c.score),
     labels: cats.map((c) => c.label),
+    categories: cats,
+    recommendations: data.recommendations || [],
+    detectedSkills: data.detected_skills || [],
     readiness: data.readiness,
     summary: data.summary || "",
     matchScore: match.match_score,
@@ -369,11 +372,12 @@ function fromEvaluation(data, id, createdAt) {
   };
 }
 
-async function loadApiHistory() {
-  const list = await api("/api/history");
-  apiHistory = list
-    .filter((item) => item.kind === "evaluation")
-    .map((item) => ({
+function loadApiHistory() {
+  if (!apiUser) return Promise.resolve([]);
+  if (historyRead) return historyRead;
+  const read = api("/api/history?kind=evaluation").then((list) => {
+    if (historyRead !== read) return [];
+    apiHistory = list.map((item) => ({
       api: true,
       partial: true, // tam nəticə /api/history/{id} ilə yüklənir
       id: String(item.id),
@@ -383,7 +387,12 @@ async function loadApiHistory() {
       majorName: fieldName(item.field_id),
       total: item.score ?? 0,
     }));
-  return apiHistory;
+    return apiHistory;
+  }).finally(() => {
+    if (historyRead === read) historyRead = null;
+  });
+  historyRead = read;
+  return read;
 }
 
 // ===== 5. CV Yoxla: fayl seçimi =====
@@ -763,11 +772,14 @@ fillSpecialtySelect(majorSelect);
 
 // API rejimində siyahı backend-in real analiz edə bildiyi sahələrdən qurulur
 function fillApiFieldSelect(select) {
-  const selected = select.value;
-  select.innerHTML = "";
-  select.appendChild(new Option("Hədəf sahəni seç", ""));
-  apiFields.forEach((field) => select.appendChild(new Option(field.name, field.id)));
-  if (apiFields.some((f) => f.id === selected)) select.value = selected;
+  const search = document.createElement("input");
+  search.className = "input specialty-search";
+  search.type = "search";
+  search.placeholder = "İxtisas axtar";
+  search.setAttribute("aria-label", search.placeholder);
+  search.setAttribute("aria-controls", select.id);
+  select.before(search);
+  bindSpecialtySearch(search, select, apiFields, select.value);
 }
 
 // Zəif kateqoriyalar üçün plan tapşırıqları
@@ -916,6 +928,21 @@ function applyApiResult(entry) {
   resultSummary.textContent = entry.summary;
   resultSummary.hidden = !entry.summary;
   resultWarning.hidden = !(typeof entry.matchScore === "number" && entry.matchScore < 35);
+  const explanations = document.querySelector("#result-explanations");
+  explanations.replaceChildren();
+  entry.categories.forEach((category) => {
+    const details = document.createElement("details");
+    const title = document.createElement("summary");
+    title.textContent = category.label;
+    const reasoning = document.createElement("p");
+    reasoning.textContent = category.reasoning;
+    const fixes = document.createElement("ul");
+    fillList(fixes, category.fixes || []);
+    details.append(title, reasoning, fixes);
+    explanations.append(details);
+  });
+  fillList(document.querySelector("#result-recommendations"),
+    entry.recommendations.map((item) => item.title + " — " + item.details));
 }
 
 function fillList(list, items) {
@@ -1000,9 +1027,11 @@ function renderSkills(analysis) {
   const total = have.length + missing.length;
   const percent = Math.round((have.length / total) * 100);
 
-  document.querySelector("#gap-summary").textContent =
-    `Sahənin ${total} əsas bacarığından ${have.length}-i CV-ində var (${percent}%).`;
-  document.querySelector("#gap-bar").style.setProperty("--value", percent);
+  const match = analysis.matchScore;
+  document.querySelector("#gap-summary").textContent = typeof match === "number"
+    ? `Sahəyə uyğunluq: ${match}%. ${have.length} bacarıq tam təsdiqləndi.`
+    : `Sahənin ${total} əsas bacarığından ${have.length}-i CV-ində var (${percent}%).`;
+  document.querySelector("#gap-bar").style.setProperty("--value", match ?? percent);
 
   const haveList = document.querySelector("#skills-have");
   const missingList = document.querySelector("#skills-missing");
@@ -1092,128 +1121,8 @@ const PHASES_BY_DAYS = {
   21: ["foundation", "practice", "interview"],
 };
 
-// ===== Ortaq irəliləyiş formatı =====
-// frontend/js/roadmap.js və dizayn/js/script.js bu blokun eyni nüsxəsini saxlayır
-// (frontend/tests/shared-progress.test.cjs ikisinin eyni olduğunu yoxlayır).
-// Açar: karyera_progress_<evaluation_id>. Dəyər: {"version":2,"done":{"<faza>-<i>":"<imza>"}}.
-// İmza tapşırığın məzmunundan (faza, gün, başlıq) çıxarılır: plan yenidən yaradılanda
-// köhnə işarələr yeni tapşırığa keçmir. Köhnə formatlar (imzasız):
-//   / səhifəsi: karyera_progress_<id> = {"foundation-0": true}
-//   /dizayn/:   plan_api_<id>         = ["foundation-0"]
-const SharedProgress = (() => {
-  const VERSION = 2;
-  const key = (id) => `karyera_progress_${id}`;
-  const dizaynKey = (id) => `plan_api_${id}`;
-  const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
-
-  function parse(raw) {
-    if (raw === null || raw === undefined) return { ok: true, value: null };
-    try { return { ok: true, value: JSON.parse(raw) }; } catch (e) { return { ok: false, value: null }; }
-  }
-
-  function signature(phaseKey, task) {
-    const text = `${phaseKey}|${task.day}|${task.title}`;
-    let h = 2166136261;
-    for (let i = 0; i < text.length; i++) {
-      h ^= text.charCodeAt(i);
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    return h.toString(16);
-  }
-
-  // Plandakı bütün tapşırıqlar: id -> imza
-  function signatures(roadmap) {
-    const out = new Map();
-    if (!roadmap || !roadmap.generated) return out;
-    roadmap.roadmap.forEach((p) => p.tasks.forEach((t, i) => out.set(`${p.key}-${i}`, signature(p.key, t))));
-    return out;
-  }
-
-  function save(roadmap, done, io) {
-    return io.write(key(roadmap.evaluation_id), JSON.stringify({ version: VERSION, done }));
-  }
-
-  // Cari plana uyğun təsdiqlənmiş tamamlanmış tapşırıqlar (id -> imza); lazım olsa köhnə formatı köçürür.
-  // io: { read(key), write(key, value) -> bool, remove(key) }
-  function load(roadmap, io) {
-    const id = roadmap.evaluation_id;
-    const sigs = signatures(roadmap);
-    const shared = parse(io.read(key(id)));
-    if (!shared.ok) return {}; // zədəli qeyd: təxmin etmirik, növbəti yazıda üzərinə yazılır
-    const doc = shared.value;
-
-    if (isObject(doc) && doc.version === VERSION && isObject(doc.done)) {
-      io.remove(dizaynKey(id)); // yeni qeyd varsa, köhnə /dizayn/ qeydi artıq etibarsızdır
-      const verified = {};
-      Object.keys(doc.done).forEach((task) => { if (sigs.get(task) === doc.done[task]) verified[task] = doc.done[task]; });
-      return verified;
-    }
-    if (!sigs.size) return {}; // plan yoxdur: tapşırığı eyniləşdirmək olmaz
-
-    // Köhnə formatlar. Tapşırıq yalnız plandakı mövcud ID ilə eyniləşdirilir.
-    // / səhifəsi planı yenidən yaradanda öz qeydini sıfırlayır, ona görə onun qeydi etibarlıdır.
-    // /dizayn/ qeydi, / qeydi də varsa, yoxlanıla bilməz (plan arada dəyişmiş ola bilər): atılır.
-    let ids = [];
-    if (isObject(doc)) {
-      ids = Object.keys(doc).filter((k) => doc[k] === true);
-    } else if (doc === null) {
-      const old = parse(io.read(dizaynKey(id)));
-      if (!old.ok) return {};
-      if (!Array.isArray(old.value)) return {};
-      ids = old.value.filter((k) => typeof k === "string");
-    } else {
-      return {};
-    }
-    const migrated = {};
-    ids.forEach((task) => { if (sigs.has(task)) migrated[task] = sigs.get(task); });
-    if (save(roadmap, migrated, io)) io.remove(dizaynKey(id));
-    return migrated;
-  }
-
-  // Bir tapşırığı işarələ/götür. Digər tapşırıqların vəziyyəti cari plana görə yenidən yoxlanılır.
-  function setTasks(roadmap, changes, io) {
-    const sigs = signatures(roadmap);
-    const done = load(roadmap, io);
-    Object.keys(changes).forEach((task) => {
-      if (changes[task] && sigs.has(task)) done[task] = sigs.get(task);
-      else delete done[task];
-    });
-    save(roadmap, done, io);
-    return done;
-  }
-
-  // Plan yenidən yaradılanda: bütün irəliləyişi sıfırla
-  function reset(evaluationId, io) {
-    io.remove(dizaynKey(evaluationId));
-    return io.write(key(evaluationId), JSON.stringify({ version: VERSION, done: {} }));
-  }
-
-  return { key, signature, signatures, load, setTasks, reset };
-})();
-
-const planIo = {
-  read: readStorage,
-  write(key, value) {
-    try {
-      localStorage.setItem(key, value);
-      return true;
-    } catch (error) {
-      return false;
-    }
-  },
-  remove(key) {
-    try {
-      localStorage.removeItem(key);
-    } catch (error) {
-      // Yaddaş əlçatan deyil — sadəcə keçirik
-    }
-  },
-};
-
-// Cari plana uyğun tamamlanmış tapşırıq ID-ləri (roadmap hələ yüklənməyibsə boş)
 function readApiPlanState(analysis) {
-  const roadmap = apiRoadmaps.get(analysis.id);
-  return roadmap && roadmap.generated ? Object.keys(SharedProgress.load(roadmap, planIo)) : [];
+  return apiRoadmaps.get(analysis.id)?.completed_task_ids || [];
 }
 
 function planMessage(text) {
@@ -1225,18 +1134,36 @@ function planMessage(text) {
   updatePlanProgress(0, 0);
 }
 
-async function generateApiPlan(analysis, button) {
-  button.disabled = true;
-  button.textContent = "AI plan hazırlayır… (1 dəqiqəyə qədər)";
+function loadApiRoadmap(id) {
+  if (roadmapReads.has(id)) return roadmapReads.get(id);
+  const read = api("/api/roadmap/" + id).then((roadmap) => {
+    if (roadmapReads.get(id) === read && !roadmapWrites.has(id)) apiRoadmaps.set(id, roadmap);
+  }).finally(() => {
+    if (roadmapReads.get(id) === read) roadmapReads.delete(id);
+  });
+  roadmapReads.set(id, read);
+  return read;
+}
+
+async function generateApiPlan(analysis) {
+  const epoch = accountEpoch;
+  if (!apiUser || roadmapWrites.has(analysis.id)) return;
+  roadmapWrites.add(analysis.id);
+  renderApiPlan(analysis);
   try {
     const roadmap = await api(`/api/roadmap/${analysis.id}`, { method: "POST" }, 180000);
+    if (epoch !== accountEpoch) return;
+    roadmapReads.delete(analysis.id);
     apiRoadmaps.set(analysis.id, roadmap);
-    SharedProgress.reset(analysis.id, planIo); // yeni plan — köhnə işarələr keçməsin
     showToast("21 günlük plan hazırdır!", "success");
   } catch (error) {
-    showToast(error.message, "error");
+    if (epoch === accountEpoch) showToast(error.message, "error");
+  } finally {
+    if (epoch === accountEpoch) {
+      roadmapWrites.delete(analysis.id);
+      if (currentAnalysis === analysis) renderApiPlan(analysis);
+    }
   }
-  if (currentAnalysis === analysis) renderApiPlan(analysis);
 }
 
 async function renderApiPlan(analysis) {
@@ -1247,16 +1174,28 @@ async function renderApiPlan(analysis) {
 
   const roadmap = apiRoadmaps.get(analysis.id);
   if (!roadmap) {
+    const epoch = accountEpoch;
     planMessage("Plan yüklənir…");
     try {
-      apiRoadmaps.set(analysis.id, await api(`/api/roadmap/${analysis.id}`));
+      await loadApiRoadmap(analysis.id);
     } catch (error) {
-      planMessage(error.message);
+      if (currentAnalysis === analysis && analysis.planDays === days && epoch === accountEpoch) {
+        planMessage(error.message);
+        const retry = document.createElement("button");
+        retry.type = "button";
+        retry.className = "btn btn-ghost";
+        retry.textContent = "Yenidən cəhd et";
+        retry.addEventListener("click", () => renderApiPlan(analysis));
+        planDaysEl.append(retry);
+      }
       return;
     }
-    if (currentAnalysis === analysis) renderApiPlan(analysis);
+    if (currentAnalysis === analysis && analysis.planDays === days && epoch === accountEpoch) renderApiPlan(analysis);
     return;
   }
+
+  const legacy = roadmap.format === "legacy_weekly";
+  document.querySelector(".segmented").hidden = legacy;
 
   // Plan hələ yaradılmayıb — AI ilə yaratmaq düyməsi
   if (!roadmap.generated) {
@@ -1268,20 +1207,27 @@ async function renderApiPlan(analysis) {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn btn-primary";
-    button.textContent = "AI ilə plan yarat";
-    button.addEventListener("click", () => generateApiPlan(analysis, button));
+    button.disabled = roadmapWrites.has(analysis.id);
+    button.textContent = button.disabled ? "AI plan hazırlayır…" : "AI ilə plan yarat";
+    button.addEventListener("click", () => generateApiPlan(analysis));
     box.append(text, button);
     planDaysEl.appendChild(box);
     updatePlanProgress(0, 0);
     return;
   }
 
-  const phases = roadmap.roadmap.filter((phase) => PHASES_BY_DAYS[days].includes(phase.key));
+  const phases = legacy ? roadmap.roadmap : roadmap.roadmap.filter((phase) => PHASES_BY_DAYS[days].includes(phase.key));
   const checked = new Set(readApiPlanState(analysis));
   let total = 0;
   let done = 0;
 
   planDaysEl.innerHTML = "";
+  if (legacy) {
+    const caption = document.createElement("p");
+    caption.className = "plan-summary";
+    caption.textContent = "Saxlanılmış 30/60/90 günlük plan";
+    planDaysEl.append(caption);
+  }
   if (roadmap.summary) {
     const summary = document.createElement("p");
     summary.className = "plan-summary";
@@ -1290,11 +1236,19 @@ async function renderApiPlan(analysis) {
   }
 
   phases.forEach((phase) => {
+    const heading = document.createElement("h5");
+    heading.className = "panel-subtitle";
+    heading.textContent = `${phase.label} · ${phase.days} gün`;
+    const goal = document.createElement("p");
+    goal.className = "plan-summary";
+    goal.textContent = `${phase.goal} Nəticə: ${phase.milestone}`;
+    planDaysEl.append(heading, goal);
     // Tapşırıqları günlərə qruplaşdır
     const byDay = new Map();
     phase.tasks.forEach((task, index) => {
-      if (!byDay.has(task.day)) byDay.set(task.day, []);
-      byDay.get(task.day).push({ task, id: `${phase.key}-${index}` });
+      const period = legacy ? task.week : task.day;
+      if (!byDay.has(period)) byDay.set(period, []);
+      byDay.get(period).push({ task, id: `${phase.key}-${index}` });
     });
 
     [...byDay.keys()].sort((a, b) => a - b).forEach((dayNumber) => {
@@ -1302,7 +1256,7 @@ async function renderApiPlan(analysis) {
       day.className = "plan-day";
       const title = document.createElement("p");
       title.className = "plan-day-title";
-      title.textContent = `Gün ${dayNumber} · ${phase.label}`;
+      title.textContent = (legacy ? "Həftə " : "Gün ") + dayNumber + " · " + phase.label;
       day.appendChild(title);
 
       const list = document.createElement("ul");
@@ -1382,18 +1336,28 @@ function renderPlan(analysis) {
 }
 
 // Çekboks işarələnəndə yadda saxla və irəliləyişi yenilə
-planDaysEl.addEventListener("change", (event) => {
+planDaysEl.addEventListener("change", async (event) => {
   if (!event.target.matches('input[type="checkbox"]') || !currentAnalysis) return;
   const boxes = [...planDaysEl.querySelectorAll('input[type="checkbox"]')];
   const doneCount = boxes.filter((b) => b.checked).length;
 
   if (currentAnalysis.api) {
-    // Bütün 21 günlük planın vəziyyəti bir yerdə saxlanır (7/14/21 görünüşü dəyişsə də itmir)
-    // və / səhifəsi ilə ortaqdır
-    const roadmap = apiRoadmaps.get(currentAnalysis.id);
-    const changes = {};
-    boxes.forEach((b) => { changes[b.dataset.task] = b.checked; });
-    if (roadmap) SharedProgress.setTasks(roadmap, changes, planIo);
+    const analysis = currentAnalysis;
+    const epoch = accountEpoch;
+    const box = event.target;
+    boxes.forEach((input) => { input.disabled = true; });
+    try {
+      const updated = await sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
+        { completed: box.checked }, "PUT");
+      if (epoch !== accountEpoch) return;
+      roadmapReads.delete(analysis.id);
+      apiRoadmaps.set(analysis.id, updated);
+    } catch (error) {
+      if (epoch === accountEpoch) showToast(error.message, "error");
+    } finally {
+      if (currentAnalysis === analysis) renderApiPlan(analysis);
+    }
+    return;
   } else {
     const done = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.index));
     writeStorage(planKey(currentAnalysis, currentAnalysis.planDays), JSON.stringify(done));
@@ -1424,7 +1388,7 @@ const JOB_TEMPLATES = [
 function renderJobs(analysis) {
   // Backend-də hələ vakansiya mənbəyi yoxdur — vakansiyalar demo olaraq qalır,
   // amma API rejimində real sahə adı və real bacarıqlar istifadə olunur
-  const role = analysis.api ? analysis.majorName : getRole(analysis.major);
+  const role = analysis.api ? analysis.majorRole || analysis.majorName : getRole(analysis.major);
   const all = analysis.api
     ? [...analysis.have, ...analysis.missing.map((s) => s.replace(/ \(qismən\)$/, ""))]
     : getSkills(analysis.major);
@@ -1451,7 +1415,7 @@ function renderJobs(analysis) {
           <h5 class="job-title"></h5>
           <p class="job-meta"></p>
         </div>
-        <span class="job-match ${level}" aria-label="Uyğunluq ${job.match} faiz">${job.match}%</span>
+        <span class="job-match ${level}" aria-label="Nümunə uyğunluq ${job.match} faiz">${job.match}%</span>
       </div>
       <div class="bar" aria-hidden="true"><span class="bar-fill ${level}" style="--value: ${job.match}"></span></div>
       <ul class="pill-list"></ul>`;
@@ -1485,7 +1449,7 @@ function planStats(entry) {
     if (!roadmap || !roadmap.generated) return { days: 21, done: 0, total: 0, percent: null };
     const ids = roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
     const done = readApiPlanState(entry).filter((id) => ids.includes(id)).length;
-    return { days: 21, done, total: ids.length, percent: ids.length ? Math.round((done / ids.length) * 100) : 0 };
+    return { days: roadmap.format === "legacy_weekly" ? 90 : 21, done, total: ids.length, percent: ids.length ? Math.round((done / ids.length) * 100) : 0 };
   }
   const analysis = withSkills(entry);
   let best = { days: 7, done: 0, total: buildPlanTasks(analysis, 7).length, percent: 0 };
@@ -1501,6 +1465,7 @@ function planStats(entry) {
 // Analizi CV Yoxla bölməsində (4 tabı ilə) göstər
 function presentAnalysis(entry) {
   const full = withSkills(entry);
+  document.querySelector("#result-title").textContent = entry.api ? "Analiz nəticəsi" : "Nümunə analiz nəticəsi";
   renderResult({ name: entry.file }, entry.majorName || entry.major, entry.scores, entry.date, entry.api ? entry.total : null);
   if (entry.api) {
     applyApiResult(entry);
@@ -1510,7 +1475,7 @@ function presentAnalysis(entry) {
   }
   currentAnalysis = { ...full, planDays: entry.api ? 7 : planStats(entry).days };
   renderSkills(currentAnalysis);
-  renderPlan(currentAnalysis);
+  if (!entry.api) renderPlan(currentAnalysis);
   renderJobs(currentAnalysis);
   renderHistory(entry.id);
   activateTab(document.querySelector("#tab-score"), false);
@@ -1533,10 +1498,13 @@ function renderHistory(currentId) {
 
 // ===== 5. CV Yoxla: real AI analizi (API rejimi) =====
 async function runApiAnalysis(file, fieldId) {
+  if (analyzeBtn.disabled) return;
+  const epoch = accountEpoch;
   analyzeBtn.disabled = true;
   analyzeBtn.textContent = "Analiz edilir…";
   result.hidden = true;
   const stopLoader = startApiLoader(["CV serverə göndərilir…", "AI CV-ni oxuyur…", "Sahə tələbləri ilə müqayisə edilir…", "Bal hesablanır…"]);
+  stopApiEvaluation = stopLoader;
 
   try {
     const form = new FormData();
@@ -1544,29 +1512,30 @@ async function runApiAnalysis(file, fieldId) {
     form.append("field_id", fieldId);
     const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
 
+    if (epoch !== accountEpoch) return;
     const entry = fromEvaluation(data, data.evaluation_id);
+    apiHistory = [entry, ...apiHistory.filter((item) => item.id !== entry.id)];
     apiRoadmaps.delete(entry.id);
-    stopLoader();
     presentAnalysis(entry);
     showToast("Analiz hazırdır!", "success");
     result.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
     result.focus({ preventScroll: true });
 
     // Tarixçəni yenilə (4-cü tab və kabinet üçün)
+    historyRead = null; // A read started before this write can contain an earlier snapshot.
     loadApiHistory()
-      .then(() => renderHistory(entry.id))
+      .then(() => { if (epoch === accountEpoch) renderHistory(entry.id); })
       .catch(() => {});
   } catch (error) {
-    stopLoader();
-    showToast(error.message, "error");
-    if (error.status === 401) {
-      apiUser = null;
-      renderUser();
-      openAuth("tab-login");
-    }
+    if (epoch === accountEpoch) showToast(error.message, "error");
+    if (error.status === 401 && !apiUser) openAuth("tab-login");
   } finally {
-    analyzeBtn.disabled = false;
-    analyzeBtn.textContent = "Analiz et";
+    if (stopApiEvaluation === stopLoader) {
+      stopLoader();
+      stopApiEvaluation = null;
+      analyzeBtn.disabled = false;
+      analyzeBtn.textContent = "Analiz et";
+    }
   }
 }
 
@@ -1601,6 +1570,11 @@ cvForm.addEventListener("submit", async (event) => {
     if (!apiUser) {
       openAuth("tab-login");
       googleNote.textContent = "CV analizi üçün əvvəlcə daxil ol və ya qeydiyyatdan keç.";
+      return;
+    }
+    if (!document.querySelector("#cv-consent").checked) {
+      showToast("Davam etmək üçün CV məlumatlarının emalına razılıq ver.", "error");
+      document.querySelector("#cv-consent").focus();
       return;
     }
     await runApiAnalysis(file, major);
@@ -1654,6 +1628,7 @@ function activateTab(tab, focus = true) {
     t.tabIndex = selected ? 0 : -1;
     document.getElementById(t.getAttribute("aria-controls")).hidden = !selected;
   });
+  if (tab.id === "tab-plan" && currentAnalysis?.api) renderApiPlan(currentAnalysis);
   if (focus) tab.focus();
 }
 
@@ -1674,96 +1649,7 @@ document.querySelectorAll('[role="tablist"]').forEach((tablist) => {
   });
 });
 
-// ===== 7. Rəylər karuseli =====
-const carousel = document.querySelector("#reviews");
-const track = document.querySelector("#carousel-track");
-const slides = [...track.children];
-const dotsBox = document.querySelector("#carousel-dots");
-const AUTO_DELAY = 6000;
-
-let current = 0;
-let autoTimer = null;
-let paused = false;
-
-// Nöqtələri yarat
-const dots = slides.map((_, i) => {
-  const dot = document.createElement("button");
-  dot.type = "button";
-  dot.className = "carousel-dot";
-  dot.setAttribute("aria-label", `${i + 1}-ci rəyə keç`);
-  dot.addEventListener("click", () => goTo(i, true));
-  dotsBox.appendChild(dot);
-  return dot;
-});
-
-function goTo(index, byUser = false) {
-  current = (index + slides.length) % slides.length;
-  track.style.transform = `translateX(-${current * 100}%)`;
-  slides.forEach((slide, i) => slide.setAttribute("aria-hidden", String(i !== current)));
-  dots.forEach((dot, i) => dot.setAttribute("aria-current", String(i === current)));
-  // İstifadəçi özü keçəndə ekran oxuyucu yeni rəyi oxusun
-  track.setAttribute("aria-live", byUser ? "polite" : "off");
-  if (byUser) restartAuto();
-}
-
-function startAuto() {
-  if (reduceMotion || paused) return;
-  stopAuto();
-  autoTimer = setInterval(() => goTo(current + 1), AUTO_DELAY);
-}
-
-function stopAuto() {
-  clearInterval(autoTimer);
-  autoTimer = null;
-}
-
-function restartAuto() {
-  stopAuto();
-  startAuto();
-}
-
-document.querySelector("#carousel-prev").addEventListener("click", () => goTo(current - 1, true));
-document.querySelector("#carousel-next").addEventListener("click", () => goTo(current + 1, true));
-
-// Siçan üstündə və ya fokus içəridə olanda dayan
-carousel.addEventListener("mouseenter", () => { paused = true; stopAuto(); });
-carousel.addEventListener("mouseleave", () => { paused = false; startAuto(); });
-carousel.addEventListener("focusin", () => { paused = true; stopAuto(); });
-carousel.addEventListener("focusout", (event) => {
-  if (!carousel.contains(event.relatedTarget)) {
-    paused = false;
-    startAuto();
-  }
-});
-
-// Klaviatura: ← → oxları
-carousel.addEventListener("keydown", (event) => {
-  if (event.key === "ArrowLeft") goTo(current - 1, true);
-  if (event.key === "ArrowRight") goTo(current + 1, true);
-});
-
-// Telefonda barmaqla sürüşdürmə
-let touchStartX = null;
-track.addEventListener("touchstart", (event) => {
-  touchStartX = event.touches[0].clientX;
-}, { passive: true });
-track.addEventListener("touchend", (event) => {
-  if (touchStartX === null) return;
-  const diff = event.changedTouches[0].clientX - touchStartX;
-  if (Math.abs(diff) > 40) goTo(current + (diff < 0 ? 1 : -1), true);
-  touchStartX = null;
-});
-
-// Səhifə arxa planda olanda avtomatik keçidi dayandır
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopAuto();
-  else startAuto();
-});
-
-goTo(0);
-startAuto();
-
-// ===== 9. FAQ akkordeonu =====
+// ===== 8. FAQ akkordeonu =====
 document.querySelectorAll(".faq-btn").forEach((btn) => {
   btn.addEventListener("click", () => {
     const item = btn.closest(".faq-item");
@@ -1778,12 +1664,7 @@ function isValidEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value.trim());
 }
 
-function setFieldError(input, errorEl, message) {
-  input.classList.toggle("is-invalid", Boolean(message));
-  if (errorEl) errorEl.textContent = message;
-}
-
-// ===== 10. Tərəfdaşlıq forması =====
+// ===== 9. Tərəfdaşlıq forması =====
 // Forma heç yerə göndərilmir (backend və əlaqə kanalı yoxdur): sahələr və düymə index.html-də
 // söndürülüb, qəbul/abunə mesajı göstərilmir. Enter ilə göndərmə cəhdi də yalnız bunu bildirir.
 const partnerForm = document.querySelector("#partner-form");
@@ -1792,14 +1673,14 @@ partnerForm.addEventListener("submit", (event) => {
   showToast("Tərəfdaşlıq forması hələ işləmir — heç nə göndərilmədi.", "error");
 });
 
-// ===== 11. Footer: bülleten (hələ işləmir) =====
+// ===== 10. Footer: bülleten (hələ işləmir) =====
 const newsletterForm = document.querySelector("#newsletter-form");
 newsletterForm.addEventListener("submit", (event) => {
   event.preventDefault();
   showToast("Bülleten hələ işləmir — abunə yaranmadı.", "error");
 });
 
-// ===== 11. Footer: hələ hazır olmayan linklər =====
+// ===== 10. Footer: hələ hazır olmayan linklər =====
 document.querySelectorAll("[data-soon]").forEach((btn) => {
   btn.addEventListener("click", () => {
     showToast("Bu bölmə hazırlanır — tezliklə əlavə olunacaq.", "success");
@@ -1813,6 +1694,10 @@ const userMenu = document.querySelector("#user-menu");
 const userBtn = document.querySelector("#user-btn");
 const userDropdown = document.querySelector("#user-dropdown");
 const loginForm = document.querySelector("#login-form");
+const otpForm = document.querySelector("#otp-form");
+const authTabs = document.querySelector(".auth-tabs");
+let endOtp = null;
+let passwordPending = false;
 const registerForm = document.querySelector("#register-form");
 const regMajor = document.querySelector("#reg-major");
 const googleNote = document.querySelector("#google-note");
@@ -1820,67 +1705,12 @@ const googleNote = document.querySelector("#google-note");
 // İxtisas siyahısını CV Yoxla bölməsindən köçür
 regMajor.innerHTML = majorSelect.innerHTML;
 
-// İstifadəçilər və aktiv sessiya (localStorage)
-function readUsers() {
-  try {
-    const users = JSON.parse(readStorage("istifadeciler"));
-    return Array.isArray(users) ? users : [];
-  } catch (error) {
-    return [];
-  }
-}
-
-function saveUsers(users) {
-  writeStorage("istifadeciler", JSON.stringify(users));
-}
-
 function getCurrentUser() {
-  if (apiMode) return apiUser;
-  const email = readStorage("aktivIstifadeci");
-  return readUsers().find((u) => u.email === email) || null;
+  return apiUser;
 }
 
-// Ad, soyad, ixtisas, Premium kimi dəyişiklikləri cari istifadəçiyə yaz
-function updateCurrentUser(changes) {
-  if (apiMode) {
-    // Yalnız demo Premium brauzerdə saxlanır; profil sahələri serverə PATCH ilə yazılır
-    if (!apiUser) return null;
-    const { premium, premiumSince } = changes;
-    if (premium !== undefined) writeProfile(apiUser.email, { premium, premiumSince });
-    apiUser = { ...apiUser, ...changes };
-    return apiUser;
-  }
-  const users = readUsers();
-  const user = users.find((u) => u.email === readStorage("aktivIstifadeci"));
-  if (!user) return null;
-  Object.assign(user, changes);
-  saveUsers(users);
-  return user;
-}
-
-// Backend və sayt parolun ən azı 8 simvol olmasını tələb edir
 function minPasswordLength() {
   return 8;
-}
-
-function removeStorage(key) {
-  try {
-    localStorage.removeItem(key);
-  } catch (error) {
-    // Yaddaş əlçatan deyil
-  }
-}
-
-// Şifrə açıq mətn kimi saxlanmasın: SHA-256 ilə "hash" edilir
-async function hashPassword(email, password) {
-  const text = `${email}:${password}`;
-  if (window.crypto && crypto.subtle) {
-    const data = new TextEncoder().encode(text);
-    const buffer = await crypto.subtle.digest("SHA-256", data);
-    return [...new Uint8Array(buffer)].map((b) => b.toString(16).padStart(2, "0")).join("");
-  }
-  // Ehtiyat variant (köhnə brauzerlər üçün)
-  return `x${makeSeed(text).toString(16)}`;
 }
 
 // Pəncərəni aç / bağla
@@ -1895,11 +1725,41 @@ function openAuth(tabId = "tab-login") {
 }
 
 function closeAuth() {
-  authModal.close();
+  if (!passwordPending && otpForm.getAttribute("aria-busy") !== "true") authModal.close();
+}
+
+function resetOtpScreen() {
+  endOtp?.();
+  endOtp = null;
+  otpForm.hidden = true;
+  authTabs.hidden = loginForm.hidden = false;
+}
+
+function showOtpScreen(challenge) {
+  authTabs.hidden = loginForm.hidden = true;
+  otpForm.hidden = false;
+  endOtp = startEmailOtp(otpForm, {
+    challenge,
+    request: sendJson,
+    onVerified: finishSignIn,
+    onCancel: () => {
+      resetOtpScreen();
+      document.querySelector("#login-pass").focus();
+    },
+  });
+}
+
+async function finishSignIn(me) {
+  apiUser = await signedInUser(me);
+  resetOtpScreen();
+  signIn(`Xoş gəldin, ${userLabel(apiUser)}!`);
 }
 
 loginBtn.addEventListener("click", () => openAuth("tab-login"));
 document.querySelector("#auth-close").addEventListener("click", closeAuth);
+authModal.addEventListener("cancel", (event) => {
+  if (passwordPending || otpForm.getAttribute("aria-busy") === "true") event.preventDefault();
+});
 
 // Arxa fona klikləyəndə bağla
 authModal.addEventListener("click", (event) => {
@@ -1927,7 +1787,7 @@ document.querySelectorAll(".pass-toggle").forEach((btn) => {
 });
 
 document.querySelector("#google-btn").addEventListener("click", () => {
-  googleNote.textContent = "Google ilə giriş demo versiyada işləmir — e-poçt ilə qeydiyyatdan keç.";
+  googleNote.textContent = "Google ilə giriş planlaşdırılır. Hazırda e-poçt ilə daxil ola bilərsən.";
 });
 
 // Xətaları göstər / təmizlə
@@ -1955,11 +1815,6 @@ function fieldError(id, message) {
 function renderUser() {
   const user = getCurrentUser();
 
-  // Qiymət kartındakı düymə premium istifadəçidə dəyişsin
-  document.querySelectorAll('[data-plan="premium"]').forEach((btn) => {
-    btn.textContent = user && user.premium ? "✓ Demo Premium qeyd olunub" : "Demo ödənişi sına";
-  });
-
   loginBtn.hidden = Boolean(user);
   userMenu.hidden = !user;
   userDropdown.hidden = true;
@@ -1970,50 +1825,27 @@ function renderUser() {
   document.querySelector("#user-name").textContent = userLabel(user);
   document.querySelector("#user-full-name").textContent = userFullLabel(user);
   document.querySelector("#user-email").textContent = user.email;
-  document.querySelector("#user-plan").textContent = user.premium ? "Demo Premium (imkan açmır)" : "Pulsuz plan";
+  document.querySelector("#user-plan").textContent = apiMode ? "Pulsuz beta" : "Demo hesabı";
 
   // CV Yoxla-da ixtisas boşdursa, istifadəçinin ixtisasını seç
   if (!majorSelect.value) majorSelect.value = user.major;
 }
 
-function signIn(user, message) {
-  if (!apiMode) writeStorage("aktivIstifadeci", user.email);
-
-  // Daxil olmadan əvvəl bu brauzerdə edilən demo analizləri hesaba bağla
-  const history = apiMode ? [] : readHistory();
-  const claimed = history.filter((entry) => !entry.user).length;
-  if (claimed) {
-    history.forEach((entry) => {
-      if (!entry.user) entry.user = user.email;
-    });
-    writeStorage("analizTarixcesi", JSON.stringify(history));
-    if (currentAnalysis && !currentAnalysis.user) currentAnalysis.user = user.email;
-  }
-
-  closeAuth();
+function signIn(message) {
+  resetChat();
+  authModal.close();
   loginForm.reset();
   registerForm.reset();
   renderUser();
   if (currentAnalysis) renderHistory(currentAnalysis.id);
   showToast(message, "success");
 
-  // API rejimi: istifadəçinin tarixçəsini serverdən yüklə
-  if (apiMode) {
-    loadApiHistory()
-      .then(() => {
-        if (currentAnalysis) renderHistory(currentAnalysis.id);
-        if (!cabinet.hidden && apiUser) renderCabinet(apiUser);
-      })
-      .catch(() => {});
-  }
-
-  // Premium almaq istəyirdisə, ödəniş pəncərəsini aç
-  if (pendingPayment) {
-    pendingPayment = false;
-    updateView();
-    openPayment();
-    return;
-  }
+  loadApiHistory()
+    .then(() => {
+      if (currentAnalysis) renderHistory(currentAnalysis.id);
+      if (!cabinet.hidden && apiUser) renderCabinet(apiUser);
+    })
+    .catch(() => {});
 
   // Kabinetə girmək istəyirdisə, ora apar
   if (pendingCabinet) {
@@ -2027,6 +1859,10 @@ function signIn(user, message) {
 // Qeydiyyat
 registerForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (!apiMode) {
+    document.querySelector("#register-error").textContent = "Hesab yaratmaq üçün saytı serverdən aç.";
+    return;
+  }
 
   const name = document.querySelector("#reg-name").value.trim();
   const surname = document.querySelector("#reg-surname").value.trim();
@@ -2035,14 +1871,12 @@ registerForm.addEventListener("submit", async (event) => {
   const pass2 = document.querySelector("#reg-pass2").value;
   const major = regMajor.value;
   const consent = document.querySelector("#reg-consent").checked;
-  const exists = !apiMode && readUsers().some((u) => u.email === email);
   const minPass = minPasswordLength();
 
   const checks = [
     fieldError("reg-name", name.length >= 2 ? "" : "Adını yaz."),
     fieldError("reg-surname", surname.length >= 2 ? "" : "Soyadını yaz."),
-    fieldError("reg-email", !isValidEmail(email) ? "Düzgün e-poçt ünvanı yaz."
-      : exists ? "Bu e-poçt ilə hesab artıq var — Giriş tabından daxil ol." : ""),
+    fieldError("reg-email", isValidEmail(email) ? "" : "Düzgün e-poçt ünvanı yaz."),
     fieldError("reg-pass", pass.length >= minPass ? "" : `Şifrə ən azı ${minPass} simvol olmalıdır.`),
     fieldError("reg-pass2", pass2 && pass2 === pass ? "" : "Şifrələr eyni deyil."),
     fieldError("reg-major", major ? "" : "İxtisasını seç."),
@@ -2055,99 +1889,81 @@ registerForm.addEventListener("submit", async (event) => {
   }
 
   // API rejimi: hesab serverdə yaradılır; sessiya yalnız sonrakı /api/auth/login ilə açılır
-  if (apiMode) {
-    const submit = registerForm.querySelector('button[type="submit"]');
-    submit.disabled = true;
-    try {
-      const me = await postJson("/api/auth/signup", {
-        email, password: pass, first_name: name, last_name: surname, specialty_id: major, consent,
-      });
-      registerForm.reset();
-      activateTab(document.getElementById("tab-login"), false);
-      document.querySelector("#login-email").value = me.email;
-      document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
-      document.querySelector("#login-pass").focus();
-    } catch (error) {
-      if (error.status === 409) {
-        fieldError("reg-email", error.message);
-        document.querySelector("#reg-email").focus();
-      } else if (error.status === 422 && Array.isArray(error.detail)) {
-        const shown = new Set();
-        error.detail.forEach((item) => {
-          const key = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : "";
-          const id = SIGNUP_FIELD_IDS[key];
-          if (id && !shown.has(id)) {
-            shown.add(id);
-            fieldError(id, validationMessage(item));
-          }
-        });
-        if (shown.size) {
-          registerForm.querySelector(".is-invalid input, input.is-invalid, select.is-invalid")?.focus();
-        } else {
-          document.querySelector("#register-error").textContent = error.message;
+  const submit = registerForm.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  try {
+    const me = await sendJson("/api/auth/signup", {
+      email, password: pass, first_name: name, last_name: surname, specialty_id: major, consent,
+    });
+    registerForm.reset();
+    activateTab(document.getElementById("tab-login"), false);
+    document.querySelector("#login-email").value = me.email;
+    document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
+    document.querySelector("#login-pass").focus();
+  } catch (error) {
+    if (error.status === 409) {
+      fieldError("reg-email", error.message);
+      document.querySelector("#reg-email").focus();
+    } else if (error.status === 422 && Array.isArray(error.detail)) {
+      const shown = new Set();
+      error.detail.forEach((item) => {
+        const key = Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : "";
+        const id = SIGNUP_FIELD_IDS[key];
+        if (id && !shown.has(id)) {
+          shown.add(id);
+          fieldError(id, validationMessage(item));
         }
+      });
+      if (shown.size) {
+        registerForm.querySelector(".is-invalid input, input.is-invalid, select.is-invalid")?.focus();
       } else {
         document.querySelector("#register-error").textContent = error.message;
       }
-    } finally {
-      submit.disabled = false;
+    } else {
+      document.querySelector("#register-error").textContent = error.message;
     }
-    return;
+  } finally {
+    submit.disabled = false;
   }
-
-  const user = {
-    name,
-    surname,
-    email,
-    major,
-    passHash: await hashPassword(email, pass),
-    created: new Date().toISOString(),
-  };
-  const users = readUsers();
-  users.push(user);
-  saveUsers(users);
-
-  signIn(user, `Xoş gəldin, ${name}! Hesabın yaradıldı.`);
 });
 
 // Giriş
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
+  const errorEl = document.querySelector("#login-error");
+  if (!apiMode) {
+    errorEl.textContent = "Hesabına daxil olmaq üçün saytı serverdən aç.";
+    return;
+  }
 
   const email = document.querySelector("#login-email").value.trim().toLowerCase();
-  const pass = document.querySelector("#login-pass").value;
-
+  const pass = document.querySelector("#login-pass");
   const ok = [
     fieldError("login-email", isValidEmail(email) ? "" : "Düzgün e-poçt ünvanı yaz."),
-    fieldError("login-pass", pass ? "" : "Şifrəni yaz."),
+    fieldError("login-pass", pass.value ? "" : "Şifrəni yaz."),
   ];
   if (ok.includes(false)) return;
-
-  // API rejimi: giriş serverdə yoxlanılır (sessiya cookie-si ilə)
-  if (apiMode) {
-    const submit = loginForm.querySelector('button[type="submit"]');
-    submit.disabled = true;
-    try {
-      const me = await postJson("/api/auth/login", { email, password: pass });
-      apiUser = makeApiUser(me);
-      signIn(apiUser, `Xoş gəldin, ${userLabel(apiUser)}!`);
-    } catch (error) {
-      document.querySelector("#login-error").textContent = error.message;
-      document.querySelector("#login-pass").select();
-    } finally {
-      submit.disabled = false;
+  const submit = loginForm.querySelector('button[type="submit"]');
+  if (submit.disabled) return;
+  submit.disabled = true;
+  passwordPending = true;
+  errorEl.textContent = "";
+  try {
+    const challenge = await sendJson("/api/auth/login", { email, password: pass.value });
+    pass.value = "";
+    if (Number.isInteger(challenge.expires_in)) {
+      activateTab(document.querySelector("#tab-login"), false);
+      showOtpScreen(challenge);
+    } else {
+      await finishSignIn(challenge);
     }
-    return;
+  } catch (error) {
+    errorEl.textContent = error.message;
+    pass.select();
+  } finally {
+    submit.disabled = false;
+    passwordPending = false;
   }
-
-  const user = readUsers().find((u) => u.email === email);
-  if (!user || user.passHash !== (await hashPassword(email, pass))) {
-    document.querySelector("#login-error").textContent = "E-poçt və ya şifrə yanlışdır.";
-    document.querySelector("#login-pass").select();
-    return;
-  }
-
-  signIn(user, `Xoş gəldin, ${user.name}!`);
 });
 
 // İstifadəçi menyusu və çıxış
@@ -2164,15 +1980,40 @@ document.addEventListener("click", (event) => {
   }
 });
 
-function logout() {
+function clearAccountState() {
+  const applications = document.querySelector("#applications-modal");
+  if (applications.open) applications.close();
+  apiUser = null;
+  accountEpoch++;
+  apiHistory = [];
+  historyRead = null;
+  apiRoadmaps.clear();
+  roadmapReads.clear();
+  roadmapWrites.clear();
+  resetChat();
+  profileOwner = null;
+  profileForm.reset();
+  profileForm.querySelector('button[type="submit"]').disabled = false;
+  clearFile();
+  stopApiEvaluation?.();
+  stopApiEvaluation = null;
+  analyzeBtn.disabled = false;
+  analyzeBtn.textContent = "Analiz et";
+  document.querySelector("#cv-consent").checked = false;
+  result.hidden = true;
+  currentAnalysis = null;
+}
+
+async function logout() {
   if (apiMode) {
-    // Serverdəki sessiyanı bağla; cavabı gözləmədən interfeysi yenilə
-    api("/api/auth/logout", { method: "POST" }).catch(() => {});
-    apiUser = null;
-    apiHistory = [];
-    apiRoadmaps.clear();
+    try {
+      await api("/api/auth/logout", { method: "POST" });
+    } catch (error) {
+      showToast(error.message, "error");
+      return;
+    }
+    clearAccountState();
   }
-  removeStorage("aktivIstifadeci");
   setMenu(false);
   renderUser();
 
@@ -2198,6 +2039,7 @@ const cabinet = document.querySelector("#kabinet");
 const landingSections = [...document.querySelectorAll("main > section:not(#kabinet)")];
 const profileForm = document.querySelector("#profile-form");
 const profileMajor = document.querySelector("#profile-major");
+let profileOwner = null;
 let pendingCabinet = false;
 
 profileMajor.innerHTML = majorSelect.innerHTML;
@@ -2247,16 +2089,16 @@ function updateView() {
 
 // API rejimi: kabinet açılanda tarixçəni və son analizin planını serverdən yenilə
 async function refreshApiCabinet() {
+  const epoch = accountEpoch;
   try {
     await loadApiHistory();
+    if (epoch !== accountEpoch) return;
     const latest = apiHistory[0];
-    if (latest && !apiRoadmaps.has(latest.id)) {
-      apiRoadmaps.set(latest.id, await api(`/api/roadmap/${latest.id}`));
-    }
+    if (latest && !roadmapWrites.has(latest.id)) await loadApiRoadmap(latest.id);
   } catch (error) {
-    showToast(error.message, "error");
+    if (epoch === accountEpoch) showToast(error.message, "error");
   }
-  if (!cabinet.hidden && apiUser) renderCabinet(apiUser);
+  if (epoch === accountEpoch && !cabinet.hidden && apiUser) renderCabinet(apiUser);
 }
 
 function renderCabinet(user) {
@@ -2267,8 +2109,8 @@ function renderCabinet(user) {
   const hello = document.querySelector("#cabinet-hello");
   hello.textContent = `Salam, ${userLabel(user)}! Burada bütün CV analizlərin və irəliləyişin var. `;
   const badge = document.createElement("span");
-  badge.className = user.premium ? "premium-badge" : "pill pill-accent";
-  badge.textContent = user.premium ? "Demo Premium" : "Pulsuz plan";
+  badge.className = "pill pill-accent";
+  badge.textContent = apiMode ? "Pulsuz beta" : "Demo";
   hello.appendChild(badge);
 
   // Son CV skoru
@@ -2291,7 +2133,8 @@ function renderCabinet(user) {
   document.querySelector("#stat-count").textContent = entries.length;
   const majors = new Set(entries.map((e) => e.major)).size;
   document.querySelector("#stat-count-note").textContent =
-    entries.length ? `${majors} fərqli ixtisas üzrə` : "Bütün vaxt üzrə";
+    apiMode ? (entries.length ? `Son analizlər · ${majors} fərqli ixtisas` : "Son analizlər") :
+      (entries.length ? `${majors} fərqli ixtisas üzrə` : "Bütün vaxt üzrə");
 
   // Plan tamamlanması (son analiz)
   const plan = latest ? planStats(latest) : null;
@@ -2331,7 +2174,11 @@ function renderCabinet(user) {
     body.appendChild(tr);
   });
 
-  // Profil forması
+  if (profileOwner === user.id && apiMode) return;
+  profileOwner = user.id;
+  document.querySelector("#profile-education").value = user.education || "";
+  document.querySelector("#profile-interests").value = user.interests || "";
+  document.querySelector("#profile-skills").value = (user.skills || []).join(", ");
   document.querySelector("#profile-name").value = user.name;
   document.querySelector("#profile-surname").value = user.surname;
   document.querySelector("#profile-email").value = user.email;
@@ -2341,13 +2188,15 @@ function renderCabinet(user) {
 
 // Tarixçədən köhnə analizi aç
 async function openAnalysisFromCabinet(entry) {
+  const epoch = accountEpoch;
   // API rejimi: tarixçə siyahısında yalnız qısa məlumat var — tam nəticəni yüklə
   if (entry.api && entry.partial) {
     try {
       const detail = await api(`/api/history/${entry.id}`);
+      if (epoch !== accountEpoch) return;
       entry = fromEvaluation(detail.result, detail.id, detail.created_at);
     } catch (error) {
-      showToast(error.message, "error");
+      if (epoch === accountEpoch) showToast(error.message, "error");
       return;
     }
   }
@@ -2382,36 +2231,41 @@ profileForm.addEventListener("submit", async (event) => {
     fieldError("profile-major", major ? "" : "İxtisasını seç."),
   ];
   if (ok.includes(false)) return;
+  ["profile-education", "profile-interests", "profile-skills"].forEach((id) => fieldError(id, ""));
 
+  if (!apiUser) return;
   let user;
-  if (apiMode) {
-    // Server rejimi: profil serverdə saxlanır, səhifə yenilənəndə /api/auth/me ilə qayıdır
-    if (!apiUser) return;
-    const submit = profileForm.querySelector('button[type="submit"]');
-    submit.disabled = true;
-    try {
-      const me = await api("/api/auth/me", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ first_name: name, last_name: surname, specialty_id: major }),
-      });
-      user = apiUser = makeApiUser(me);
-    } catch (error) {
-      if (error.status === 422 && Array.isArray(error.detail)) {
-        const ids = { first_name: "profile-name", last_name: "profile-surname", specialty_id: "profile-major" };
-        error.detail.forEach((item) => {
-          const id = ids[Array.isArray(item.loc) ? item.loc[item.loc.length - 1] : ""];
-          if (id) fieldError(id, validationMessage(item));
-        });
-      } else {
-        showToast(error.message, "error");
+  const owner = apiUser;
+  const epoch = accountEpoch;
+  const button = profileForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  try {
+    const profile = await sendJson("/api/profile", {
+      name, surname, field_id: major,
+      education: document.querySelector("#profile-education").value.trim(),
+      interests: document.querySelector("#profile-interests").value.trim(),
+      skills: [...new Set(document.querySelector("#profile-skills").value.split(",").map((v) => v.trim()).filter(Boolean))],
+    }, "PUT");
+    if (epoch !== accountEpoch) return;
+    user = apiUser = makeApiUser(owner, profile);
+  } catch (error) {
+    if (epoch !== accountEpoch) return;
+    const fields = {
+      name: "profile-name", surname: "profile-surname", field_id: "profile-major",
+      education: "profile-education", interests: "profile-interests", skills: "profile-skills",
+    };
+    if (error.status === 422 && Array.isArray(error.detail)) {
+      const fieldErrors = error.detail.filter((item) => Object.hasOwn(fields, item.loc?.[1]));
+      for (const item of fieldErrors) fieldError(fields[item.loc[1]], validationMessage(item));
+      if (fieldErrors.length) {
+        document.getElementById(fields[fieldErrors[0].loc[1]]).focus();
+        return;
       }
-      return;
-    } finally {
-      submit.disabled = false;
     }
-  } else {
-    user = updateCurrentUser({ name, surname, major });
+    showToast(error.message, "error");
+    return;
+  } finally {
+    if (epoch === accountEpoch) button.disabled = false;
   }
   if (!user) return;
 
@@ -2421,83 +2275,52 @@ profileForm.addEventListener("submit", async (event) => {
   showToast("Profil yadda saxlanıldı.", "success");
 });
 
+document.querySelector("#profile-suggest").addEventListener("click", async () => {
+  const epoch = accountEpoch;
+  const latest = apiHistory[0];
+  if (!latest || !apiUser) {
+    showToast("Təkliflər üçün əvvəlcə CV-ni analiz et.", "error");
+    return;
+  }
+  try {
+    const evaluation = latest.partial
+      ? (await api("/api/history/" + latest.id)).result
+      : { detected_skills: latest.detectedSkills, field_id: latest.major };
+    if (epoch !== accountEpoch) return;
+    const input = document.querySelector("#profile-skills");
+    const existing = input.value.split(",").map((v) => v.trim()).filter(Boolean);
+    input.value = [...new Set([...existing, ...(evaluation.detected_skills || []).filter((v) => v.length <= 60)])]
+      .slice(0, 24).join(", ");
+    if (!profileMajor.value) profileMajor.value = evaluation.field_id;
+    showToast("Təklifləri yoxla və yadda saxla.", "success");
+    input.focus();
+  } catch (error) {
+    if (epoch === accountEpoch) showToast(error.message, "error");
+  }
+});
+
 document.querySelector("#cabinet-logout").addEventListener("click", logout);
 
 // Giriş pəncərəsi kabinetə keçmədən bağlanarsa, gözləməni ləğv et
 authModal.addEventListener("close", () => {
+  if (endOtp) {
+    resetOtpScreen();
+    sendJson("/api/auth/otp/cancel").catch(() => {});
+  }
   if (!getCurrentUser()) pendingCabinet = false;
 });
 
 window.addEventListener("hashchange", updateView);
 updateView();
 
-// ===== Ödəniş pəncərəsi (DEMO) =====
-// Kart məlumatı sahəsi yoxdur: yalnız test kartı nümunəsi göstərilir
-const payModal = document.querySelector("#pay-modal");
-const payForm = document.querySelector("#pay-form");
-const payStepForm = document.querySelector("#pay-step-form");
-const payStepProcessing = document.querySelector("#pay-step-processing");
-const payStepSuccess = document.querySelector("#pay-step-success");
-const premiumButtons = document.querySelectorAll('[data-plan="premium"]');
-let pendingPayment = false;
-
-function showPayStep(step) {
-  payStepForm.hidden = step !== "form";
-  payStepProcessing.hidden = step !== "processing";
-  payStepSuccess.hidden = step !== "success";
-}
-
-function openPayment() {
-  const user = getCurrentUser();
-  if (!user) {
-    pendingPayment = true;
-    openAuth("tab-register");
-    googleNote.textContent = "Demo ödənişi sınamaq üçün əvvəlcə hesab yarat və ya daxil ol.";
-    return;
-  }
-  if (user.premium) {
-    showToast("Demo Premium bu brauzerdə artıq qeyd olunub.", "success");
-    return;
-  }
-  showPayStep("form");
-  payModal.showModal();
-  document.querySelector("#pay-submit").focus();
-}
-
-function closePayment() {
-  payModal.close();
-}
-
-// Bağlananda başlanğıc addıma qayıt (kart sahəsi yoxdur, yalnız test kartı nümunəsi göstərilir)
-payModal.addEventListener("close", () => {
-  showPayStep("form");
+// ===== Premium önizləməsi =====
+const paymentPreview = document.querySelector("#pay-modal");
+document.querySelector('[data-plan="premium"]').addEventListener("click", () => paymentPreview.showModal());
+["#pay-close", "#pay-done"].forEach((selector) => {
+  document.querySelector(selector).addEventListener("click", () => paymentPreview.close());
 });
-
-premiumButtons.forEach((btn) => btn.addEventListener("click", openPayment));
-document.querySelector("#pay-close").addEventListener("click", closePayment);
-document.querySelector("#pay-done").addEventListener("click", closePayment);
-payModal.addEventListener("click", (event) => {
-  if (event.target === payModal && payStepProcessing.hidden) closePayment();
-});
-
-// Giriş pəncərəsi ödənişə keçmədən bağlanarsa, gözləməni ləğv et
-authModal.addEventListener("close", () => {
-  if (!getCurrentUser()) pendingPayment = false;
-});
-
-payForm.addEventListener("submit", (event) => {
-  event.preventDefault();
-  showPayStep("processing");
-
-  setTimeout(() => {
-    // Backend-də ödəniş yoxdur — demo qeyd yalnız bu brauzerdə saxlanır və heç bir imkan açmır
-    const user = updateCurrentUser({ premium: true, premiumSince: new Date().toISOString() });
-    showPayStep("success");
-    document.querySelector("#pay-done").focus();
-    renderUser();
-    if (!cabinet.hidden && user) renderCabinet(user);
-    showToast("Demo ödəniş nümunəsi tamamlandı. Pul çıxılmadı.", "success");
-  }, 1500);
+paymentPreview.addEventListener("click", (event) => {
+  if (event.target === paymentPreview) paymentPreview.close();
 });
 
 // ===== AI Mentor çatı =====
@@ -2513,14 +2336,28 @@ const CHAT_DATA = window.CHAT_DATA || {};
 const CHAT_TOPICS = Array.isArray(CHAT_DATA.topics) ? CHAT_DATA.topics : [];
 const CHAT_GREETING = CHAT_DATA.greeting || "Salam{ad}! Sualını yaz.";
 const CHAT_FALLBACK = CHAT_DATA.fallback || { text: "Bu suala hələ hazır cavabım yoxdur." };
-const CHAT_HISTORY_MAX = 12; // AI-yə göndərilən son mesajların sayı
 const CHAT_TEXT_MAX = 1000;
 
 const chatSub = document.querySelector("#chat-sub");
 const chatChips = document.querySelector("#chat-chips");
 const chatSend = chatForm.querySelector(".chat-send");
-const chatHistory = []; // {role: "user" | "assistant", text}
+let chatHistoryLoaded = false;
+let chatHistoryRequest = null;
 let chatBusy = false;
+let chatVersion = 0;
+
+function resetChat() {
+  chatVersion += 1;
+  chatHistoryLoaded = false;
+  chatHistoryRequest = null;
+  chatBusy = false;
+  chatStarted = false;
+  chatForm.reset();
+  chatSend.disabled = false;
+  chatLog.replaceChildren();
+  toggleChat(false);
+}
+
 
 function chipTopics() {
   return CHAT_TOPICS.filter((topic) => topic.chip);
@@ -2532,16 +2369,6 @@ function findAnswer(question) {
     (t.keys || []).some((key) => q.includes(String(key).toLocaleLowerCase("az")))
   );
   return topic || { ...CHAT_FALLBACK, options: chipTopics().map((t) => t.chip) };
-}
-
-// Hazır cavabı AI tarixçəsi üçün düz mətnə çevir
-function answerText(answer) {
-  return [answer.text, ...(answer.tips || []).map((tip) => `- ${tip}`)].join("\n");
-}
-
-function remember(role, text) {
-  chatHistory.push({ role, text: String(text).slice(0, CHAT_TEXT_MAX) });
-  if (chatHistory.length > CHAT_HISTORY_MAX) chatHistory.splice(0, chatHistory.length - CHAT_HISTORY_MAX);
 }
 
 // AI cavabı: "- " və "1." ilə başlayan sətirlər siyahı olur (HTML kimi oxunmur)
@@ -2647,55 +2474,70 @@ function chatUsesAI() {
 }
 
 function updateChatMode() {
-  if (chatUsesAI()) chatSub.textContent = "AI ilə cavab verir";
+  if (chatUsesAI()) chatSub.textContent = "Gemini · Söhbət tarixçəsi hesabında saxlanır";
   else if (apiMode) chatSub.textContent = "Hazır cavablar · AI üçün hesaba daxil ol";
   else chatSub.textContent = "Demo · AI deyil, hazır cavablar";
 }
 
-async function botReply(question) {
-  const typing = showTyping();
+async function restoreMentorHistory() {
+  if (!apiUser || chatHistoryLoaded) return;
+  if (chatHistoryRequest) return chatHistoryRequest;
 
-  if (chatUsesAI()) {
+  const version = chatVersion;
+  chatHistoryRequest = (async () => {
     try {
-      const data = await postJson("/api/chat", { messages: chatHistory.slice(-CHAT_HISTORY_MAX) });
-      typing.remove();
-      addMessage("bot", data.reply);
-      remember("assistant", data.reply);
-      return;
-    } catch (error) {
-      typing.remove();
-      if (error.status === 401) {
-        apiUser = null;
-        renderUser();
-        updateChatMode();
-      }
-      const answer = findAnswer(question);
-      addMessage("bot", { ...answer, note: `AI cavab verə bilmədi: ${error.message} Hazır cavab göstərilir.` });
-      remember("assistant", answerText(answer));
-      return;
+      const history = await api("/api/mentor/history");
+      if (version !== chatVersion) return;
+      history.forEach((turn) => {
+        addMessage("user", turn.question);
+        addMessage("bot", turn.answer);
+      });
+      chatHistoryLoaded = true;
+    } catch (err) {
+      if (version === chatVersion) showToast(err.message, "error");
+    } finally {
+      if (version === chatVersion) chatHistoryRequest = null;
     }
-  }
-
-  await new Promise((resolve) => setTimeout(resolve, reduceMotion ? 200 : 700));
-  typing.remove();
-  const answer = findAnswer(question);
-  addMessage("bot", answer);
-  remember("assistant", answerText(answer));
+  })();
+  return chatHistoryRequest;
 }
 
 async function sendQuestion(text) {
   const question = text.trim().slice(0, CHAT_TEXT_MAX);
   if (!question || chatBusy) return;
+  updateChatMode();
+  if (!chatUsesAI()) {
+    chatInput.value = "";
+    addMessage("user", question);
+    addMessage("bot", { ...findAnswer(question), note: "Nümunə cavab · hazır məsləhət" });
+    return;
+  }
+  const version = chatVersion;
   chatBusy = true;
   chatSend.disabled = true;
-  updateChatMode();
+  await restoreMentorHistory();
+  if (version !== chatVersion) return;
+  chatInput.value = "";
   addMessage("user", question);
-  remember("user", question);
+  const status = showTyping();
   try {
-    await botReply(question);
+    const reply = await sendJson("/api/mentor", {
+      question,
+      evaluation_id: currentAnalysis ? Number(currentAnalysis.id) : null,
+    }, "POST", 180000);
+    if (version !== chatVersion) return;
+    status.remove();
+    addMessage("bot", reply.answer);
+  } catch (error) {
+    if (version !== chatVersion) return;
+    status.remove();
+    addMessage("bot", error.message);
+    if (!chatInput.value) chatInput.value = question;
   } finally {
-    chatBusy = false;
-    chatSend.disabled = false;
+    if (version === chatVersion) {
+      chatBusy = false;
+      chatSend.disabled = false;
+    }
   }
 }
 
@@ -2714,8 +2556,8 @@ function toggleChat(open) {
       // Demo rejimdə istifadəçi AI ilə danışmadığını bilsin
       const note = chatUsesAI() ? "" : "Hazırda demo rejimdəyəm: AI ilə yox, açar sözlərə görə hazır məsləhətlərlə cavab verirəm. Yazdıqların heç yerə göndərilmir.";
       addMessage("bot", { text: greeting, note });
-      remember("assistant", greeting);
     }
+    restoreMentorHistory();
     chatInput.focus();
   }
 }
@@ -2739,10 +2581,7 @@ document.querySelector("#chat-close").addEventListener("click", () => {
 
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
-  const text = chatInput.value;
-  if (chatBusy || !text.trim()) return;
-  chatInput.value = "";
-  sendQuestion(text);
+  sendQuestion(chatInput.value);
 });
 
 // Esc ilə: əvvəlcə tam ekrandan çıx, sonra bağla
@@ -2831,56 +2670,55 @@ chatResize.addEventListener("pointerdown", (event) => {
 
 // İki dəfə klik: əl ilə verilən ölçünü sıfırla
 chatResize.addEventListener("dblclick", () => {
-  removeStorage(CHAT_SIZE_KEY);
+  try { localStorage.removeItem(CHAT_SIZE_KEY); } catch (error) { /* Yaddaş əlçatan deyil */ }
   chatPanel.style.width = "";
   chatPanel.style.height = "";
 });
 
 setChatMode("normal");
 
-// ===== 11. Footer: yuxarı qalx =====
+// ===== 10. Footer: yuxarı qalx =====
 document.querySelector("#to-top").addEventListener("click", () => {
   window.scrollTo({ top: 0, behavior: reduceMotion ? "auto" : "smooth" });
   document.querySelector(".logo").focus({ preventScroll: true });
 });
 
 // ===== API rejimini işə sal =====
-// Backend tapılsa: real sahələr, real hesab və tarixçə; tapılmasa demo rejim olduğu kimi qalır
-apiReady.then(async (enabled) => {
-  if (!enabled) {
+(async () => {
+  if (!apiMode) {
+    apiChecked = true;
     updateView();
     return;
   }
-  document.documentElement.classList.add("api-mode");
+  document.querySelector("#cv-privacy-note").textContent = CV_PRIVACY_NOTE;
+  document.querySelector("#cv-file-hint").textContent = CV_FILE_HINT;
+  document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
+  document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
 
   // Hədəf sahələr (backend-in real analiz edə bildiyi)
   try {
     apiFields = await api("/api/match/fields");
     [majorSelect, regMajor, profileMajor].forEach(fillApiFieldSelect);
-    document.querySelector('label[for="cv-major"]').textContent = "Hədəf sahə";
-    document.querySelector('label[for="reg-major"]').textContent = "Hədəf sahə";
-    document.querySelector('label[for="profile-major"]').textContent = "Hədəf sahə";
+    document.querySelector('label[for="cv-major"]').textContent = "İxtisas";
+    document.querySelector('label[for="reg-major"]').textContent = "İxtisas";
+    document.querySelector('label[for="profile-major"]').textContent = "İxtisas";
   } catch (error) {
     showToast(error.message, "error");
   }
 
-  // Mətnlər real rejimə uyğun
-  document.querySelector("#cv-privacy-note").textContent = `${CV_PRIVACY_NOTE} Analiz üçün hesaba daxil ol.`;
-  document.querySelector("#cv-file-hint").textContent = CV_FILE_HINT;
-  document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
-  document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
-
   // Artıq daxil olubsa (sessiya cookie-si), istifadəçini və tarixçəni yüklə
   try {
-    apiUser = makeApiUser(await api("/api/auth/me"));
-    await loadApiHistory();
+    apiUser = await signedInUser(await api("/api/auth/me"));
+    loadApiHistory().catch((error) => showToast(error.message, "error"));
   } catch (error) {
     apiUser = null;
   }
 
+  apiChecked = true;
   renderUser();
   updateView();
-});
+  if (location.hash === "#ai-mentor") toggleChat(true);
+})();
 
 // ===== Tech qatı: animasiyalar və hover effektləri =====
 (function () {
@@ -2934,43 +2772,66 @@ apiReady.then(async (enabled) => {
     });
   });
 
-  if (!motionOK) return;
-
   // Hero: işıq kursorun ardınca gedir, vizual yüngülcə əyilir
   const hero = document.querySelector(".hero");
   const visual = document.querySelector(".hero-visual");
   const wide = window.matchMedia("(min-width: 1200px)");
+  const canTrackMouse = window.matchMedia("(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)");
+  let frame = null;
+  let mouseX = 0;
+  let mouseY = 0;
 
-  hero.addEventListener("pointermove", (event) => {
+  function updateParallax() {
+    frame = null;
+    if (!canTrackMouse.matches) return;
     const rect = hero.getBoundingClientRect();
-    const x = (event.clientX - rect.left) / rect.width;
-    const y = (event.clientY - rect.top) / rect.height;
+    if (!rect.width || !rect.height) return;
+    const x = (mouseX - rect.left) / rect.width;
+    const y = (mouseY - rect.top) / rect.height;
     hero.style.setProperty("--mx", `${(x * 100).toFixed(1)}%`);
     hero.style.setProperty("--my", `${(y * 100).toFixed(1)}%`);
     if (wide.matches) {
       visual.style.setProperty("--ry", `${((x - 0.5) * 10).toFixed(2)}deg`);
       visual.style.setProperty("--rx", `${((0.5 - y) * 7).toFixed(2)}deg`);
     }
-  });
+  }
 
-  hero.addEventListener("pointerleave", () => {
-    visual.style.setProperty("--rx", "0deg");
-    visual.style.setProperty("--ry", "0deg");
-  });
+  function resetParallax() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null;
+    hero.style.removeProperty("--mx");
+    hero.style.removeProperty("--my");
+    visual.style.removeProperty("--rx");
+    visual.style.removeProperty("--ry");
+  }
+
+  hero.addEventListener("pointermove", (event) => {
+    if (event.pointerType !== "mouse" || !canTrackMouse.matches) return;
+    mouseX = event.clientX;
+    mouseY = event.clientY;
+    if (frame === null) frame = requestAnimationFrame(updateParallax);
+  }, { passive: true });
+  hero.addEventListener("pointerleave", resetParallax);
+  canTrackMouse.addEventListener("change", resetParallax);
+  wide.addEventListener("change", resetParallax);
+
+  if (!motionOK) return;
 
   // Etiketdə yazı makinası effekti
   const kicker = document.querySelector("#kicker-text");
   const phrases = [
     "Tələbələr və yeni məzunlar üçün",
-    "PDF yüklə, bir dəqiqəyə nəticə al",
+    "PDF yüklə, CV nəticəni gör",
     "120-dən çox ixtisas üzrə bacarıq xəritəsi",
     "7, 14 və ya 21 günlük fərdi plan",
   ];
+  // İfadə seçilmiş dildə (js/i18n.js) yazılır
+  const phrase = (i) => (window.kmT ? window.kmT(phrases[i]) : phrases[i]);
   // Bir taymer: hər 40 ms-də bir hərf silinir və ya yazılır, aralarda fasilə
   const TICK = 40;
   const PAUSE_TICKS = 70; // ~2.8 saniyə
   let index = 0;
-  let length = phrases[0].length;
+  let length = phrase(0).length;
   let deleting = true;
   let pause = 75; // ilk dəfə ~3 saniyə gözlə
 
@@ -2987,11 +2848,11 @@ apiReady.then(async (enabled) => {
       }
     } else {
       length++;
-      if (length >= phrases[index].length) {
+      if (length >= phrase(index).length) {
         deleting = true;
         pause = PAUSE_TICKS;
       }
     }
-    kicker.textContent = phrases[index].slice(0, length);
+    kicker.textContent = phrase(index).slice(0, length);
   }, TICK);
 })();

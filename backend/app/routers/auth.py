@@ -1,18 +1,25 @@
 from datetime import datetime, timedelta, timezone
+from email.errors import HeaderParseError
+from email.headerregistry import Address
 from hashlib import scrypt, sha256
 import re
 import secrets
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field, StringConstraints, field_validator
-from sqlalchemy import select
+from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field, SecretStr, StringConstraints, field_validator
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
+from app.config import settings
 from app.db.db_models import LoginSession, User
-from app.deps import current_user
+from app.db.profile_migration import has_legacy_design_columns
+from app.deps import VERIFIED_SESSION_PREFIX, current_user
+from app.models.schemas import ProfileInput
+from app.routers.profile import load_profile, store_profile
+from app.services import login_otp
 from app.services.matcher import ROLES
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -50,6 +57,21 @@ class SignupData(Credentials):
 
     _specialty = field_validator("specialty_id")(_known_specialty)
 
+    @field_validator("email")
+    @classmethod
+    def deliverable_address(cls, value: str) -> str:
+        try:
+            address = Address(addr_spec=value)
+        except (ValueError, HeaderParseError):
+            raise ValueError("Düzgün e-poçt daxil et.") from None
+        if not address.domain:
+            raise ValueError("Düzgün e-poçt daxil et.")
+        return value
+
+
+class OTPCode(BaseModel):
+    code: SecretStr
+
 
 class ProfileUpdate(BaseModel):
     first_name: Name | None = None
@@ -62,9 +84,9 @@ class ProfileUpdate(BaseModel):
         return None if value is None else _known_specialty(value)
 
 
-def _public(user: User) -> dict:
-    return {"id": user.id, "email": user.email, "first_name": user.first_name,
-            "last_name": user.last_name, "specialty_id": user.specialty_id}
+def _public(user: User, profile: ProfileInput) -> dict:
+    return {"id": user.id, "email": user.email, "first_name": profile.name,
+            "last_name": profile.surname, "specialty_id": profile.field_id}
 
 
 def _hash_password(password: str, salt: bytes) -> str:
@@ -72,32 +94,56 @@ def _hash_password(password: str, salt: bytes) -> str:
     return salt.hex() + ":" + digest.hex()
 
 
-def _login(response: Response, request: Request, db: Session, user: User):
-    token = secrets.token_urlsafe(32)
+def _create_user(db: Session, email: str, password_hash: str) -> User:
+    if has_legacy_design_columns(db.connection()):
+        # Some design databases have NOT NULL legacy columns without server defaults.
+        user_id = db.execute(text(
+            "INSERT INTO users (email, password_hash, created_at, first_name, last_name, specialty_id) "
+            "VALUES (:email, :password_hash, :created_at, '', '', '') RETURNING id"
+        ), {"email": email, "password_hash": password_hash,
+            "created_at": datetime.now(timezone.utc).replace(tzinfo=None)}).scalar_one()
+        return db.get(User, user_id)
+    user = User(email=email, password_hash=password_hash)
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _login(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
+    token = (VERIFIED_SESSION_PREFIX if otp_verified else "") + secrets.token_urlsafe(32)
+    account = _public(user, load_profile(db, user.id))
     db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id,
                         expires_at=datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)))
     db.commit()
     response.set_cookie("session", token, max_age=SESSION_DAYS * 86400,
                         httponly=True, secure=request.url.scheme == "https", samesite="strict", path="/")
-    return _public(user)
+    response.headers["Cache-Control"] = "no-store"
+    return account
+
+
+def _challenge_response(response: Response, request: Request, token: str) -> dict[str, int]:
+    response.set_cookie(login_otp.OTP_COOKIE, token, max_age=login_otp.OTP_AGE,
+                        httponly=True, secure=request.url.scheme == "https", samesite="strict", path="/api/auth")
+    response.headers["Cache-Control"] = "no-store"
+    return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
 
 
 @router.post("/signup", status_code=201)
 def signup(data: SignupData, db: Session = Depends(get_db)):
-    user = User(email=data.email, password_hash=_hash_password(data.password, secrets.token_bytes(16)),
-                first_name=data.first_name, last_name=data.last_name, specialty_id=data.specialty_id)
-    db.add(user)
+    profile = ProfileInput(name=data.first_name, surname=data.last_name, field_id=data.specialty_id)
     try:
+        user = _create_user(db, data.email, _hash_password(data.password, secrets.token_bytes(16)))
+        store_profile(db, user.id, profile)
+        account = _public(user, profile)
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Bu e-poçt artıq qeydiyyatdan keçib.")
-    db.refresh(user)
     # No session here: the user signs in explicitly after creating the account.
-    return _public(user)
+    return account
 
 
-@router.post("/login")
+@router.post("/login", responses={202: {"description": "Email verification required"}})
 def login(data: Credentials, response: Response, request: Request, db: Session = Depends(get_db)):
     user = db.scalar(select(User).where(User.email == data.email))
     if not user:
@@ -106,30 +152,68 @@ def login(data: Credentials, response: Response, request: Request, db: Session =
     salt = bytes.fromhex(user.password_hash.split(":")[0])
     if not secrets.compare_digest(_hash_password(data.password, salt), user.password_hash):
         raise HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
+    if settings.auth_mode == "email-otp":
+        token = login_otp.issue(db, user)
+        response.status_code = 202
+        return _challenge_response(response, request, token)
     return _login(response, request, db, user)
 
 
+def require_email_otp() -> None:
+    if settings.auth_mode != "email-otp":
+        raise HTTPException(404, "E-poçtla təsdiqləmə aktiv deyil.")
+
+
+@router.post("/otp/resend", status_code=202, dependencies=[Depends(require_email_otp)])
+def resend_otp(response: Response, request: Request,
+               login_challenge: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    return _challenge_response(response, request, login_otp.resend(db, login_challenge))
+
+
+@router.post("/otp/verify", dependencies=[Depends(require_email_otp)])
+def verify_otp(data: OTPCode, response: Response, request: Request,
+               login_challenge: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    user = login_otp.consume(db, login_challenge, data.code.get_secret_value())
+    result = _login(response, request, db, user, otp_verified=True)
+    response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
+@router.post("/otp/cancel", dependencies=[Depends(require_email_otp)])
+def cancel_otp(response: Response, login_challenge: str | None = Cookie(default=None),
+               db: Session = Depends(get_db)):
+    login_otp.invalidate(db, login_challenge)
+    db.commit()
+    response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
+    return {"ok": True}
+
+
 @router.get("/me")
-def me(user: User = Depends(current_user)):
-    return _public(user)
+def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _public(user, load_profile(db, user.id))
 
 
 @router.patch("/me")
 def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    for field, value in data.model_dump(exclude_none=True).items():
-        setattr(user, field, value)
+    profile = load_profile(db, user.id)
+    names = {"first_name": "name", "last_name": "surname", "specialty_id": "field_id"}
+    updates = {names[key]: value for key, value in data.model_dump(exclude_none=True).items()}
+    updated = profile.model_copy(update=updates)
+    store_profile(db, user.id, updated)
     db.commit()
-    db.refresh(user)
-    return _public(user)
+    return _public(user, updated)
 
 
 @router.post("/logout")
 def logout(response: Response, request: Request, db: Session = Depends(get_db)):
+    login_otp.invalidate(db, request.cookies.get(login_otp.OTP_COOKIE))
     session = request.cookies.get("session")
     if session:
         login = db.get(LoginSession, sha256(session.encode()).hexdigest())
         if login:
             db.delete(login)
-            db.commit()
+    db.commit()
     response.delete_cookie("session", path="/")
+    response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
     return {"ok": True}

@@ -1,22 +1,24 @@
 import json
-from pathlib import Path
+from operator import attrgetter
+from typing import Self
+
+from pydantic import model_validator
 
 from app.models.schemas import (
     CareerGap,
     EvaluationResponse,
     GapInsight,
     GapSkill,
+    LegacyPhasePlan,
+    LegacyRoadmapOutput,
     PhasePlan,
     RoadmapLLMOutput,
     RoadmapPhaseResult,
     RoadmapResponse,
     SkillCheck,
 )
-from app.services.ai_analyzer import generate_structured
+from app.services.ai_analyzer import define_task, encode_context, generate_structured
 from app.services.matcher import ROLES, STATUS_SCORE
-
-PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "roadmap.txt"
-ROADMAP_PROMPT = PROMPT_PATH.read_text(encoding="utf-8")
 
 # 21-day plan in three 7-day phases, so the plan can be shown as 7, 14 or 21 days.
 # key -> (label, day range, first day, last day)
@@ -25,6 +27,34 @@ PHASES = {
     "practice": ("Təcrübə", "8-14", 8, 14),
     "interview": ("Müsahibəyə hazırlıq", "15-21", 15, 21),
 }
+
+class GeneratedRoadmap(RoadmapLLMOutput):
+    """Require actionable phases on new results while reading saved plans as before."""
+
+    @model_validator(mode="after")
+    def require_tasks_in_every_phase(self) -> Self:
+        if any(not getattr(self, phase).tasks for phase in PHASES):
+            raise ValueError("Each generated phase must contain at least one task.")
+        return self
+
+
+ROADMAP = define_task("roadmap", "roadmap.txt", GeneratedRoadmap)
+
+
+LEGACY_PHASES = {
+    "foundation": ("1-30", 1, 4),
+    "practice": ("31-60", 5, 8),
+    "interview": ("61-90", 9, 13),
+}
+
+
+def read_plan(raw: str) -> RoadmapLLMOutput | LegacyRoadmapOutput | None:
+    for schema in (RoadmapLLMOutput, LegacyRoadmapOutput):
+        try:
+            return schema.model_validate_json(raw)
+        except ValueError:
+            continue
+    return None
 
 
 def _coverage(checks: list[SkillCheck]) -> int:
@@ -68,20 +98,26 @@ def build_career_gap(evaluation: EvaluationResponse, insights: list[GapInsight])
     )
 
 
-def _phase(key: str, plan: PhasePlan) -> RoadmapPhaseResult:
+def _phase(key: str, plan: PhasePlan | LegacyPhasePlan) -> RoadmapPhaseResult:
     label, days, first, last = PHASES[key]
-    # keep the model's days inside the phase range
+    period = "day"
+    if isinstance(plan, LegacyPhasePlan):
+        days, first, last = LEGACY_PHASES[key]
+        period = "week"
+    position = attrgetter(period)
     tasks = sorted(
-        (t.model_copy(update={"day": max(first, min(last, t.day))}) for t in plan.tasks),
-        key=lambda t: t.day,
+        (task.model_copy(update={period: max(first, min(last, position(task)))}) for task in plan.tasks),
+        key=position,
     )
     return RoadmapPhaseResult(
-        key=key, label=label, days=days, goal=plan.goal, milestone=plan.milestone, tasks=tasks
+        key=key, label=label, days=days, goal=plan.goal, milestone=plan.milestone, tasks=tasks,
     )
 
 
 def build_response(
-    evaluation_id: int, evaluation: EvaluationResponse, llm: RoadmapLLMOutput | None
+    evaluation_id: int, evaluation: EvaluationResponse,
+    llm: RoadmapLLMOutput | LegacyRoadmapOutput | None,
+    completed: list[str] | None = None,
 ) -> RoadmapResponse:
     return RoadmapResponse(
         evaluation_id=evaluation_id,
@@ -90,20 +126,20 @@ def build_response(
         generated=llm is not None,
         summary=llm.summary if llm else "",
         career_gap=build_career_gap(evaluation, llm.gaps if llm else []),
-        roadmap=(
-            [_phase("foundation", llm.foundation), _phase("practice", llm.practice), _phase("interview", llm.interview)]
-            if llm
-            else []
-        ),
+        roadmap=[_phase(key, getattr(llm, key)) for key in PHASES] if llm else [],
+        format="legacy_weekly" if isinstance(llm, LegacyRoadmapOutput) else "daily",
+        completed_task_ids=completed or [],
     )
 
 
 async def generate_roadmap_plan(evaluation: EvaluationResponse) -> RoadmapLLMOutput:
     match = evaluation.match
     tiers = (("required", match.required_skills), ("preferred", match.preferred_skills))
+    specialty = ROLES.get(evaluation.field_id, {})
     payload = {
         "field": evaluation.field_name,
-        "level": ROLES.get(evaluation.field_id, {}).get("level", "Junior"),
+        "role": specialty.get("role"),
+        "level": specialty.get("level", "Junior"),
         "skills_to_close": [
             {"skill": c.skill, "tier": tier, "status": c.status}
             for tier, checks in tiers
@@ -117,5 +153,4 @@ async def generate_roadmap_plan(evaluation: EvaluationResponse) -> RoadmapLLMOut
             if c.key != "field_fit"
         ],
     }
-    contents = f"<profile>\n{json.dumps(payload, ensure_ascii=False, indent=2)}\n</profile>\n\nHazırla."
-    return await generate_structured(ROADMAP_PROMPT, contents, RoadmapLLMOutput)
+    return await generate_structured(ROADMAP, encode_context(payload))

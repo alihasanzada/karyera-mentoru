@@ -5,6 +5,8 @@ const CV_PRIVACY_NOTE =
 
 const state = { fields: [], history: [], latest: null, current: null, evaluating: false, user: null };
 let routeToken = 0;
+let sessionEpoch = 0;
+let otpActive = false;
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g,
@@ -18,6 +20,7 @@ const fieldName = (id) => (state.fields.find((f) => f.id === id) || {}).name || 
 /* API */
 
 async function api(path, options = {}, timeoutMs = 60000) {
+  const epoch = sessionEpoch;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -37,12 +40,13 @@ async function api(path, options = {}, timeoutMs = 60000) {
         else if (Array.isArray(data.detail) && data.detail.length) msg = validationMessage(data.detail[0]);
       } catch { }
 
-      if (res.status === 401 && !path.startsWith("/api/auth/")) {
-        state.user = null;
-        routeToken++;
+      if (res.status === 401 && epoch === sessionEpoch && !path.startsWith("/api/auth/")) {
+        setSession(null);
         renderAuth();
       }
-      throw new Error(msg);
+      throw Object.assign(new Error(msg), {
+        status: res.status, retryAfter: Number(res.headers?.get("Retry-After")),
+      });
     }
 
     return await res.json();
@@ -77,19 +81,24 @@ async function loadFields() {
 }
 
 async function loadHistory() {
-  state.history = await api("/api/history");
-  return state.history;
+  const epoch = sessionEpoch;
+  const entries = await api("/api/history?kind=evaluation");
+  if (epoch !== sessionEpoch) return [];
+  return state.history = entries;
 }
 
 async function loadLatest() {
+  const epoch = sessionEpoch;
   const hist = await loadHistory();
-  const last = hist.find((h) => h.kind === "evaluation");
+  if (epoch !== sessionEpoch) return null;
+  const last = hist[0];
   if (!last) {
     state.latest = null;
     return null;
   }
   if (!state.latest || state.latest._id !== last.id) {
     const d = await api("/api/history/" + last.id);
+    if (epoch !== sessionEpoch) return null;
     state.latest = { ...d.result, _id: last.id, _at: last.created_at };
   }
   state.latest._at = last.created_at;
@@ -212,7 +221,11 @@ function renderAuth(signup = false, notice = "") {
       </div>` : "";
   const signupTail = signup ? `
       <label class="block text-sm">Şifrə təkrarı<input name="password2" type="password" autocomplete="new-password" required minlength="${MIN_PASSWORD}" maxlength="128" class="${INPUT_CLS}"></label>
-      <label class="block text-sm">İxtisas<select name="specialty_id" required class="${INPUT_CLS}"><option value="">Yüklənir...</option></select></label>
+      <div class="text-sm">
+        <label for="signup-specialty">İxtisas</label>
+        <input id="signup-specialty-search" type="search" aria-label="İxtisas axtar" aria-controls="signup-specialty" placeholder="İxtisas axtar" class="${INPUT_CLS}">
+        <select id="signup-specialty" name="specialty_id" required class="${INPUT_CLS}"><option value="">Yüklənir...</option></select>
+      </div>
       <label class="flex items-start gap-2 text-sm"><input name="consent" type="checkbox" required class="mt-1 h-4 w-4 accent-indigo-600">
         <span>CV məlumatlarımın analiz üçün emal olunmasına razıyam.</span></label>` : "";
   $("view").innerHTML = `<div class="max-w-md mx-auto mt-12 ${CARD} p-8">
@@ -235,7 +248,9 @@ function renderAuth(signup = false, notice = "") {
   if (signup) {
     loadFields().then((fields) => {
       const select = $("auth-form") && $("auth-form").elements.specialty_id;
-      if (select) select.innerHTML = `<option value="">İxtisasını seç</option>` + specialtyOptions(fields);
+      if (select && typeof bindSpecialtySearch === "function") {
+        bindSpecialtySearch($("signup-specialty-search"), select, fields, "");
+      }
     }).catch((e) => { if ($("auth-error")) $("auth-error").textContent = e.message; });
   }
 
@@ -249,29 +264,86 @@ function renderAuth(signup = false, notice = "") {
       return;
     }
     button.disabled = true;
+    const switchButton = $("auth-switch");
+    switchButton.disabled = true;
     try {
       const email = f.email.value;
       const body = signup
         ? { email, password: f.password.value, first_name: f.first_name.value, last_name: f.last_name.value,
             specialty_id: f.specialty_id.value, consent: f.consent.checked }
         : { email, password: f.password.value };
-      const user = await api(`/api/auth/${signup ? "signup" : "login"}`, {
+      const result = await api(`/api/auth/${signup ? "signup" : "login"}`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
       });
+      if (form.isConnected === false) {
+        if (!signup && Number.isInteger(result.expires_in)) await api("/api/auth/otp/cancel", { method: "POST" });
+        return;
+      }
       if (signup) {
         renderAuth(false, "Hesab yaradıldı. İndi daxil ol.");
         $("auth-form").elements.email.value = email;
         $("auth-form").elements.password.focus();
         return;
       }
-      state.user = user;
-      state.history = []; state.latest = null; state.current = null;
-      showApp();
-      route();
+      f.password.value = "";
+      if (Number.isInteger(result.expires_in)) renderOtp(result, email);
+      else completeSignIn(result);
     } catch (e) {
-      $("auth-error").textContent = e.message;
+      if (form.isConnected !== false) $("auth-error").textContent = e.message;
       button.disabled = false;
+      switchButton.disabled = false;
     }
+  });
+}
+
+function setSession(user) {
+  sessionEpoch++;
+  routeToken++;
+  state.user = user;
+  state.history = [];
+  state.latest = state.current = null;
+  state.evaluating = false;
+  appItems = [];
+  appFilter = "all";
+  rmData = rmGenerating = null;
+}
+
+function completeSignIn(user) {
+  otpActive = false;
+  setSession(user);
+  showApp();
+  route();
+}
+
+function renderOtp(challenge, email) {
+  otpActive = true;
+  $("view").innerHTML = `<div class="max-w-md mx-auto mt-12 ${CARD} p-8">
+    <h1 id="otp-title" class="text-2xl font-bold mb-2">E-poçt təsdiqi</h1>
+    <p id="otp-hint" class="text-sm text-slate-500 mb-6">E-poçtuna göndərilən altı rəqəmli kodu daxil et. Kod 5 dəqiqə qüvvədədir.</p>
+    <form id="otp-form" class="space-y-4" novalidate aria-labelledby="otp-title">
+      <label class="block text-sm" for="otp-code">Giriş kodu
+        <input id="otp-code" name="code" inputmode="numeric" autocomplete="one-time-code"
+          maxlength="6" aria-describedby="otp-hint otp-error" required class="${INPUT_CLS}">
+      </label>
+      <p id="otp-error" data-otp-error role="alert" class="text-sm text-red-600"></p>
+      <button type="submit" class="w-full bg-indigo-600 text-white p-2.5 rounded-lg disabled:opacity-50">Kodu təsdiqlə</button>
+      <button type="button" data-otp-resend class="block text-sm text-indigo-600 disabled:opacity-50">Kodu yenidən göndər</button>
+      <button type="button" data-otp-back class="block text-sm text-indigo-600">Şifrə ilə girişə qayıt</button>
+      <p data-otp-notice role="status" class="text-sm text-emerald-600"></p>
+    </form>
+  </div>`;
+  startEmailOtp($("otp-form"), {
+    challenge,
+    request: (path, body) => api(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    }),
+    onVerified: completeSignIn,
+    onCancel: () => {
+      otpActive = false;
+      renderAuth();
+      $("auth-form").elements.email.value = email;
+      $("auth-form").elements.password.focus();
+    },
   });
 }
 
@@ -393,7 +465,7 @@ async function renderDashboard() {
       </div>${progressBar(s)}</div>`;
   };
 
-  const recent = state.history.filter((h) => h.kind === "evaluation").slice(0, 5);
+  const recent = state.history.slice(0, 5);
   const recentHtml = recent.map((h) => `
     <li>
       <button data-open="${h.id}" class="w-full flex items-center justify-between gap-3 py-3 px-2 text-left hover:bg-slate-50 rounded-lg">
@@ -458,17 +530,23 @@ async function renderCV() {
         <input id="cv-file" type="file" accept="application/pdf,.pdf" aria-describedby="cv-privacy" class="block w-full text-sm border border-slate-300 rounded-lg p-2 bg-white">
       </div>
       <div>
-        <label class="block text-sm font-medium mb-1">İxtisas</label>
+        <label for="cv-field" class="block text-sm font-medium mb-1">İxtisas</label>
+        <input id="cv-specialty-search" type="search" aria-label="İxtisas axtar" aria-controls="cv-field" placeholder="İxtisas axtar" class="${INPUT_CLS} mb-1">
         <select id="cv-field" class="block w-full border border-slate-300 rounded-lg p-2 text-sm bg-white">
           ${specialtyOptions(fields, (shown && shown.field_id) || state.user.specialty_id)}
         </select>
       </div>
+      <label class="flex gap-2 text-sm">
+        <input id="cv-consent" type="checkbox" class="h-4 w-4 accent-indigo-600">
+        <span>CV mətninin analiz üçün Gemini-yə göndərilməsinə razıyam.</span>
+      </label>
       <button id="cv-run" ${state.evaluating ? "disabled" : ""} class="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-sm font-medium">Analiz et</button>
       <p id="cv-privacy" class="text-xs text-slate-500">${CV_PRIVACY_NOTE}</p>
       <p id="cv-status" class="text-sm" aria-live="polite">${state.evaluating ? "AI analiz edir..." : ""}</p>
     </div>
     <div id="cv-result" class="mt-6">${renderResult(shown)}</div>`;
 
+  bindSpecialtySearch($("cv-specialty-search"), $("cv-field"), fields, (shown && shown.field_id) || state.user.specialty_id);
   $("cv-run").addEventListener("click", runEvaluate);
 }
 
@@ -485,8 +563,12 @@ async function runEvaluate() {
   if (!file) return setCvStatus("Əvvəlcə PDF faylı seç.", true);
   if (!file.name.toLowerCase().endsWith(".pdf")) return setCvStatus("Yalnız PDF faylı qəbul olunur.", true);
   if (file.size > MAX_MB * 1024 * 1024) return setCvStatus(`Fayl çox böyükdür (maksimum ${MAX_MB} MB).`, true);
+  if (!$("cv-field").value) return setCvStatus("İxtisasını siyahıdan seç.", true);
+  if (!$("cv-consent").checked) return setCvStatus("Analiz üçün CV məlumatlarının emalına razılıq ver.", true);
 
   const form = new FormData();
+  const epoch = sessionEpoch;
+  const token = routeToken;
   form.append("file", file);
   form.append("field_id", $("cv-field").value);
 
@@ -495,12 +577,14 @@ async function runEvaluate() {
   const started = Date.now();
   setCvStatus("AI analiz edir...");
   const ticker = setInterval(() => {
-    setCvStatus(`AI analiz edir... ${Math.round((Date.now() - started) / 1000)} san`);
+    if (token === routeToken) setCvStatus(`AI analiz edir... ${Math.round((Date.now() - started) / 1000)} san`);
   }, 1000);
 
   try {
     const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
+    if (epoch !== sessionEpoch) return;
     state.latest = { ...data, _id: data.evaluation_id };
+    if (token !== routeToken) return;
     state.current = state.latest;
     setCvStatus("");
     const box = $("cv-result");
@@ -509,12 +593,14 @@ async function runEvaluate() {
       box.scrollIntoView({ behavior: "smooth" });
     }
   } catch (e) {
-    setCvStatus(e.message, true);
+    if (token === routeToken) setCvStatus(e.message, true);
   } finally {
-    state.evaluating = false;
     clearInterval(ticker);
-    const btn = $("cv-run");
-    if (btn) btn.disabled = false;
+    if (epoch === sessionEpoch) {
+      state.evaluating = false;
+      const btn = $("cv-run");
+      if (btn) btn.disabled = false;
+    }
   }
 }
 
@@ -531,14 +617,19 @@ async function renderProfile() {
     <form id="profile-form" class="${CARD} p-5 grid gap-4 sm:grid-cols-2 max-w-2xl">
       <label class="block text-sm">Ad<input name="first_name" required minlength="2" maxlength="60" value="${esc(u.first_name)}" class="${INPUT_CLS}"></label>
       <label class="block text-sm">Soyad<input name="last_name" required minlength="2" maxlength="60" value="${esc(u.last_name)}" class="${INPUT_CLS}"></label>
-      <label class="block text-sm sm:col-span-2">İxtisas<select name="specialty_id" required class="${INPUT_CLS}">
-        ${u.specialty_id ? "" : '<option value="">İxtisasını seç</option>'}${specialtyOptions(fields, u.specialty_id)}</select></label>
+      <div class="text-sm sm:col-span-2">
+        <label for="profile-specialty">İxtisas</label>
+        <input id="profile-specialty-search" type="search" aria-label="İxtisas axtar" aria-controls="profile-specialty" placeholder="İxtisas axtar" class="${INPUT_CLS}">
+        <select id="profile-specialty" name="specialty_id" required class="${INPUT_CLS}"></select>
+      </div>
       <p class="text-sm text-slate-500 sm:col-span-2">E-poçt: ${esc(u.email)}</p>
+      <a class="text-indigo-700 underline text-sm sm:col-span-2" href="/dizayn/#kabinet">Ətraflı profil və CV-dən bacarıq təklifləri</a>
       <div class="sm:col-span-2 flex items-center gap-3">
         <button type="submit" class="bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg text-sm font-medium">Yadda saxla</button>
         <p id="profile-error" role="alert" class="text-sm text-red-600"></p>
       </div>
     </form>`;
+  bindSpecialtySearch($("profile-specialty-search"), $("profile-specialty"), fields, u.specialty_id);
   $("profile-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
     const f = ev.currentTarget.elements;
@@ -546,14 +637,16 @@ async function renderProfile() {
     button.disabled = true;
     $("profile-error").textContent = "";
     try {
-      state.user = await api("/api/auth/me", {
+      const updated = await api("/api/auth/me", {
         method: "PATCH", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ first_name: f.first_name.value, last_name: f.last_name.value, specialty_id: f.specialty_id.value }),
       });
+      if (t !== routeToken) return;
+      state.user = updated;
       showApp();
       notify("Profil yeniləndi.");
     } catch (e) {
-      $("profile-error").textContent = e.message;
+      if (t === routeToken) $("profile-error").textContent = e.message;
     } finally {
       button.disabled = false;
     }
@@ -579,9 +672,11 @@ const ROUTES = {
   applications: { label: "Müraciətlər", render: renderApplications },
   profile: { label: "Profil", render: renderProfile },
   mentor: {
-    label: "AI Mentor", soon: true,
-    render: () => renderPlaceholder("mentor", "AI Mentor", "İnteraktiv karyera çatı",
-      ["CV nəticələrinə əsasən sual-cavab", "Müsahibə hazırlığı", "Fərdi karyera məsləhəti"]),
+    label: "AI Mentor",
+    render: () => {
+      $("view").innerHTML = pageHeader("AI Mentor", "CV nəticələrin və inkişaf planın əsasında karyera məsləhəti") +
+        `<a href="/dizayn/#ai-mentor" class="inline-block rounded-lg bg-indigo-600 px-5 py-2.5 text-white">Mentor çatını aç</a>`;
+    },
   },
 };
 
@@ -617,7 +712,10 @@ function closeMenu() {
 }
 
 async function route() {
-  if (!state.user) return renderAuth();
+  if (!state.user) {
+    if (!otpActive) renderAuth();
+    return;
+  }
   routeToken++;
   renderNav();
   closeMenu();
@@ -639,12 +737,13 @@ $("backdrop").addEventListener("click", closeMenu);
 document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") closeMenu(); });
 $("logout-btn").addEventListener("click", async () => {
   try { await api("/api/auth/logout", { method: "POST" }); }
-  finally {
-    state.user = null; state.latest = null; state.current = null; state.history = [];
-    state.fields = [];
-    routeToken++;
-    renderAuth();
+  catch (error) {
+    notify(error.message, true);
+    return;
   }
+  setSession(null);
+  state.fields = [];
+  renderAuth();
 });
 window.addEventListener("hashchange", route);
 
@@ -652,13 +751,15 @@ $("view").addEventListener("click", async (ev) => {
   const btn = ev.target.closest("[data-open]");
   if (!btn || btn.disabled) return;
   btn.disabled = true;
+  const token = routeToken;
   btn.setAttribute("aria-busy", "true");
   try {
     const d = await api("/api/history/" + btn.dataset.open);
+    if (token !== routeToken) return;
     state.current = { ...d.result, _id: d.id, _at: d.created_at };
     location.hash = "#/cv";
   } catch (e) {
-    notify(e.message, true);
+    if (token === routeToken) notify(e.message, true);
   } finally {
     btn.disabled = false;
     btn.removeAttribute("aria-busy");
@@ -667,7 +768,7 @@ $("view").addEventListener("click", async (ev) => {
 
 async function boot() {
   try {
-    state.user = await api("/api/auth/me");
+    setSession(await api("/api/auth/me"));
     showApp();
     route();
   } catch { renderAuth(); }
