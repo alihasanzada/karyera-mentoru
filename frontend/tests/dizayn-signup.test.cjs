@@ -4,7 +4,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const SOURCE = fs.readFileSync(path.join(__dirname, "../../dizayn/js/script.js"), "utf8");
+const SOURCE = ["email-otp.js", "script.js"]
+  .map((file) => fs.readFileSync(path.join(__dirname, "../../dizayn/js", file), "utf8")).join("\n");
 const FIELDS = [{ id: "frontend", name: "Frontend", group: "IT" }, { id: "cybersecurity", name: "Kibertəhlükəsizlik", group: "IT" }];
 const SIGNUP_VALUES = {
   "reg-name": "Tahir", "reg-surname": "Məmmədov", "reg-email": "  New@Example.com ",
@@ -23,7 +24,8 @@ function makeDom() {
       getAttribute(name) { return this.attrs[name] ?? null; },
       addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); },
       focus() { this.focused++; }, select() {}, reset() {},
-      querySelectorAll: () => [], querySelector: () => stub(), appendChild() {},
+      querySelectorAll: () => [], querySelector: (selector) => node(key + " " + selector), appendChild() {},
+      open: false, showModal() { this.open = true; }, close() { this.open = false; },
       classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
       closest: () => stub(),
       style: { setProperty() {}, removeProperty() {} }, dataset: {}, options: [], children: [], childNodes: [], files: [],
@@ -72,8 +74,10 @@ async function setup(fetch, storage = new Map()) {
     requestAnimationFrame: (fn) => fn(), matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
   vm.runInContext(SOURCE, context);
-  await vm.runInContext("apiReady", context);
-  for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve)); // let API boot finish
+  for (let i = 0; i < 20 && !vm.runInContext("apiChecked", context); i++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  assert.equal(vm.runInContext("apiChecked", context), true, "frontend boot completed");
   return { ...dom, context, storage };
 }
 
@@ -120,21 +124,43 @@ test("dizayn signup sends the full profile and opens the login tab after 201", a
   assert.equal(app.node("login-btn").hidden, false);
 });
 
-test("dizayn login after signup is what starts the session", async () => {
+test("dizayn password starts a challenge and only verified OTP signs in", async () => {
   const requests = [];
   const fetch = backend({ ok: true, status: 201, json: async () => ({ id: 1, email: "new@example.com" }) }, requests);
   const app = await setup(async (url, options) => {
     if (url === "/api/auth/login") {
       requests.push({ url, body: JSON.parse(options.body) });
+      return { ok: true, status: 202, json: async () => ({ expires_in: 300, resend_after: 60 }) };
+    }
+    if (url === "/api/auth/otp/verify") {
+      requests.push({ url });
+      if (JSON.parse(options.body).code === "000000") {
+        return { ok: false, status: 400, json: async () => ({ detail: "Giriş kodu yanlışdır." }) };
+      }
       return { ok: true, json: async () => ({ id: 1, email: "new@example.com" }) };
     }
+    if (url === "/api/profile") return { ok: true, json: async () => ({ name: "Tahir" }) };
     return fetch(url, options);
   });
+  app.node("auth-modal").open = true;
   app.node("login-email").value = "new@example.com";
   app.node("login-pass").value = "12345678";
   await app.node("login-form").listeners.submit[0]({ preventDefault() {} });
   assert.equal(requests.filter((r) => r.url === "/api/auth/login").length, 1);
+  assert.equal(vm.runInContext("apiUser", app.context), null);
+  const form = app.node("otp-form");
+  assert.equal(form.hidden, false);
+  assert.equal(app.node("login-pass").value, "");
+  assert.equal(form.querySelector("[data-otp-resend]").disabled, true);
+
+  form.querySelector("[name=code]").value = "000000";
+  await form.onsubmit({ preventDefault() {} });
+  assert.match(form.querySelector("[data-otp-error]").textContent, /yanlışdır/);
+  assert.equal(vm.runInContext("apiUser", app.context), null);
+  form.querySelector("[name=code]").value = "123456";
+  await form.onsubmit({ preventDefault() {} });
   assert.equal(vm.runInContext("apiUser.email", app.context), "new@example.com");
+  assert.equal(form.hidden, true);
 });
 
 test("dizayn signup shows backend 422 errors next to the matching fields", async () => {
@@ -168,7 +194,7 @@ test("dizayn signup shows a 409 on the email field", async () => {
   assert.equal(app.node("register-error").textContent, "");
 });
 
-test("dizayn demo mode (file://) keeps the local signup flow", async () => {
+test("dizayn file preview cannot create an account or sign in", async () => {
   const requests = [];
   const dom = makeDom();
   const storage = new Map();
@@ -185,13 +211,17 @@ test("dizayn demo mode (file://) keeps the local signup flow", async () => {
     requestAnimationFrame: (fn) => fn(), matchMedia: () => ({ matches: false, addEventListener() {} }),
   });
   vm.runInContext(SOURCE, context);
-  await vm.runInContext("apiReady", context);
+  assert.equal(vm.runInContext("apiChecked", context), true);
   for (const [id, value] of Object.entries(SIGNUP_VALUES)) dom.node(id).value = value;
   dom.node("reg-consent").checked = true;
   await dom.node("register-form").listeners.submit[0]({ preventDefault() {} });
   assert.deepEqual(requests, []);
-  assert.equal(JSON.parse(storage.get("istifadeciler"))[0].email, "new@example.com");
-  assert.equal(storage.get("aktivIstifadeci"), "new@example.com");
+  assert.equal(storage.has("istifadeciler"), false);
+  assert.match(dom.node("register-error").textContent, /serverdən aç/);
+  storage.set("aktivIstifadeci", "new@example.com");
+  await dom.node("login-form").listeners.submit[0]({ preventDefault() {} });
+  assert.match(dom.node("login-error").textContent, /serverdən aç/);
+  assert.equal(vm.runInContext("getCurrentUser()", context), null);
 });
 
 // ----- Profile in server mode -----
@@ -204,14 +234,66 @@ function fakeServer(user, requests = []) {
     const ok = (data) => ({ ok: true, json: async () => data });
     if (url === "/health") return ok({ status: "ok" });
     if (url === "/api/match/fields") return ok(FIELDS);
-    if (url === "/api/history") return ok([]);
-    if (url === "/api/auth/me" && options.method === "PATCH") return ok(Object.assign(user, body));
+    if (url === "/api/history?kind=evaluation") return ok([]);
+    if (url === "/api/profile" && options.method === "PUT") {
+      user.profile = body;
+      return ok(user.profile);
+    }
+    if (url === "/api/profile") return ok(user.profile || {
+      name: user.first_name, surname: user.last_name, field_id: user.specialty_id,
+    });
     if (url === "/api/auth/me") return ok(user);
     return { ok: false, status: 404, json: async () => ({ detail: "yoxdur" }) };
   };
 }
 
 const submitProfile = (app) => app.node("profile-form").listeners.submit[0]({ preventDefault() {} });
+
+test("history and roadmap reads coalesce, and old account data is discarded", async () => {
+  const calls = [];
+  const pending = new Map();
+  const app = await setup(async (url) => {
+    if (url === "/api/match/fields") return { ok: true, json: async () => FIELDS };
+    if (url === "/api/auth/me") return { ok: false, status: 401, json: async () => ({}) };
+    calls.push(url);
+    return new Promise((resolve) => pending.set(url, resolve));
+  });
+  const run = (source) => vm.runInContext(source, app.context);
+  run("apiUser = {id: 1};");
+  const history = run("Promise.all([loadApiHistory(), loadApiHistory()])");
+  const roadmap = run('Promise.all([loadApiRoadmap("42"), loadApiRoadmap("42")])');
+  assert.deepEqual(calls, ["/api/history?kind=evaluation", "/api/roadmap/42"]);
+  run("clearAccountState(); apiUser = {id: 1};");
+  pending.get("/api/history?kind=evaluation")({ ok: true, json: async () => [{ id: 42 }] });
+  pending.get("/api/roadmap/42")({ ok: true, json: async () => ({ generated: true }) });
+  await Promise.all([history, roadmap]);
+  assert.equal(run("apiHistory.length"), 0);
+  assert.equal(run("apiRoadmaps.size"), 0);
+});
+
+test("a duration change cannot submit a second roadmap generation and failure allows retry", async () => {
+  const requests = [];
+  let resolve;
+  const app = await setup(async (url, options = {}) => {
+    if (url === "/api/match/fields") return { ok: true, json: async () => FIELDS };
+    if (url === "/api/auth/me") return { ok: false, status: 401, json: async () => ({}) };
+    requests.push([url, options.method]);
+    return new Promise((done) => { resolve = done; });
+  });
+  const run = (source) => vm.runInContext(source, app.context);
+  run('apiUser = {id: 1}; currentAnalysis = {id: "42", planDays: 7}; apiRoadmaps.set("42", {generated: false});');
+  const first = run("generateApiPlan(currentAnalysis)");
+  run("currentAnalysis.planDays = 14; renderApiPlan(currentAnalysis);");
+  await run("generateApiPlan(currentAnalysis)");
+  assert.equal(requests.length, 1);
+  resolve({ ok: false, status: 503, json: async () => ({ detail: "Sınaq xətası" }) });
+  await first;
+  const retry = run("generateApiPlan(currentAnalysis)");
+  resolve({ ok: true, json: async () => ({ generated: true, roadmap: [], completed_task_ids: [] }) });
+  await retry;
+  assert.deepEqual(requests, [["/api/roadmap/42", "POST"], ["/api/roadmap/42", "POST"]]);
+  assert.equal(run('apiRoadmaps.get("42").generated'), true);
+});
 
 test("legacy account with empty server profile is not filled from old browser data", async () => {
   const requests = [];
@@ -220,8 +302,9 @@ test("legacy account with empty server profile is not filled from old browser da
   const app = await setup(fakeServer(server, requests), storage);
 
   const user = vm.runInContext("apiUser", app.context);
-  assert.deepEqual({ name: user.name, surname: user.surname, major: user.major, premium: user.premium },
-    { name: "", surname: "", major: "", premium: true });
+  assert.deepEqual({ name: user.name, surname: user.surname, major: user.major },
+    { name: "", surname: "", major: "" });
+  assert.equal(user.premium, undefined);
   assert.equal(vm.runInContext("userLabel(apiUser)", app.context), "old");
   assert.deepEqual(requests.filter((r) => r.method !== "GET"), [], "no automatic write to the server");
   assert.deepEqual(server, { id: 1, email: "old@example.com", first_name: "", last_name: "", specialty_id: "" });
@@ -236,16 +319,25 @@ test("profile update in server mode is saved on the server and survives a reload
   app.node("profile-name").value = "Tahir";
   app.node("profile-surname").value = "Məmmədov";
   app.node("profile-major").value = "cybersecurity";
+  app.node("profile-education").value = "Bakalavr";
+  app.node("profile-interests").value = "Məlumat analitikası";
+  app.node("profile-skills").value = "Python, SQL";
   await submitProfile(app);
 
-  const patch = requests.filter((r) => r.method === "PATCH");
-  assert.equal(patch.length, 1);
-  assert.deepEqual(patch[0].body, { first_name: "Tahir", last_name: "Məmmədov", specialty_id: "cybersecurity" });
+  const writes = requests.filter((r) => r.method === "PUT");
+  assert.equal(writes.length, 1);
+  assert.equal(writes[0].url, "/api/profile");
+  assert.deepEqual(writes[0].body, {
+    name: "Tahir", surname: "Məmmədov", field_id: "cybersecurity",
+    education: "Bakalavr", interests: "Məlumat analitikası", skills: ["Python", "SQL"],
+  });
   assert.equal(storage.has("profil:old@example.com"), false, "profile fields are not written to localStorage");
 
   const reloaded = await setup(fakeServer(server), storage);
   const user = vm.runInContext("apiUser", reloaded.context);
   assert.deepEqual({ name: user.name, surname: user.surname, major: user.major }, { name: "Tahir", surname: "Məmmədov", major: "cybersecurity" });
+  assert.equal(user.education, "Bakalavr");
+  assert.deepEqual([...user.skills], ["Python", "SQL"]);
   assert.equal(reloaded.node("user-name").textContent, "Tahir");
   assert.equal(reloaded.node("user-full-name").textContent, "Tahir Məmmədov");
 });
@@ -253,64 +345,40 @@ test("profile update in server mode is saved on the server and survives a reload
 test("server validation errors appear on the profile fields", async () => {
   const server = { id: 1, email: "old@example.com", first_name: "", last_name: "", specialty_id: "" };
   const fetch = fakeServer(server);
-  const app = await setup(async (url, options = {}) => options.method === "PATCH"
-    ? { ok: false, status: 422, json: async () => ({ detail: [{ type: "value_error", loc: ["body", "specialty_id"] }] }) }
+  const app = await setup(async (url, options = {}) => options.method === "PUT"
+    ? { ok: false, status: 422, json: async () => ({ detail: [
+      { type: "value_error", loc: ["body", "field_id"] },
+      { type: "too_long", loc: ["body", "skills"] },
+    ] }) }
     : fetch(url, options));
   app.node("profile-name").value = "Tahir";
   app.node("profile-surname").value = "Məmmədov";
   app.node("profile-major").value = "frontend";
   await submitProfile(app);
   assert.equal(app.node("profile-major-error").textContent, "İxtisasını siyahıdan seç.");
-});
-
-test("demo Premium still lives in the browser in server mode and does not touch the profile", async () => {
-  const requests = [];
-  const storage = new Map();
-  const server = { id: 1, email: "old@example.com", first_name: "Tahir", last_name: "Məmmədov", specialty_id: "frontend" };
-  const app = await setup(fakeServer(server, requests), storage);
-  vm.runInContext('updateCurrentUser({ premium: true, premiumSince: "2026-11-21", name: "Başqa" })', app.context);
-  const saved = JSON.parse(storage.get("profil:old@example.com"));
-  assert.deepEqual(saved, { premium: true, premiumSince: "2026-11-21" });
-  assert.deepEqual(requests.filter((r) => r.method !== "GET"), []);
-
-  const reloaded = await setup(fakeServer(server), storage);
-  assert.equal(vm.runInContext("apiUser.premium", reloaded.context), true);
-  assert.equal(vm.runInContext("apiUser.name", reloaded.context), "Tahir");
-});
-
-test("file:// demo profile edits stay in localStorage", async () => {
-  const storage = new Map();
-  const dom = makeDom();
-  const context = vm.createContext({
-    fetch: async () => { throw new Error("no network"); },
-    AbortController, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, console,
-    crypto: require("node:crypto").webcrypto, TextEncoder,
-    localStorage: { getItem: (k) => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: (k) => storage.delete(k) },
-    document: dom.document,
-    window: { addEventListener() {}, matchMedia: () => ({ matches: false, addEventListener() {} }), scrollTo() {} },
-    location: { protocol: "file:", hash: "", pathname: "/dizayn/index.html" },
-    Option: class { constructor(text, value) { this.text = text; this.value = value; } },
-    IntersectionObserver: class { observe() {} disconnect() {} },
-    requestAnimationFrame: (fn) => fn(), matchMedia: () => ({ matches: false, addEventListener() {} }),
-  });
-  vm.runInContext(SOURCE, context);
-  await vm.runInContext("apiReady", context);
-  storage.set("istifadeciler", JSON.stringify([{ name: "Ali", surname: "Vəli", email: "demo@example.com", major: "frontend", passHash: "x" }]));
-  storage.set("aktivIstifadeci", "demo@example.com");
-  dom.node("profile-name").value = "Əli";
-  dom.node("profile-surname").value = "Vəliyev";
-  dom.node("profile-major").value = "cybersecurity";
-  await dom.node("profile-form").listeners.submit[0]({ preventDefault() {} });
-  const user = JSON.parse(storage.get("istifadeciler"))[0];
-  assert.deepEqual({ name: user.name, surname: user.surname, major: user.major }, { name: "Əli", surname: "Vəliyev", major: "cybersecurity" });
-  vm.runInContext('updateCurrentUser({ premium: true })', context);
-  assert.equal(JSON.parse(storage.get("istifadeciler"))[0].premium, true);
+  assert.equal(app.node("profile-skills-error").textContent, "Ən çox 24 bacarıq əlavə et.");
 });
 
 // ----- CV privacy wording -----
 
 const ROOT_SOURCE = fs.readFileSync(path.join(__dirname, "../js/app.js"), "utf8");
 const DIZAYN_HTML = fs.readFileSync(path.join(__dirname, "../../dizayn/index.html"), "utf8");
+
+test("homepage preview describes CV analysis and the primary hero CTA links to the upload form", () => {
+  const preview = DIZAYN_HTML.match(/<article class="card feature-preview reveal"[\s\S]*?<\/article>/)?.[0];
+  assert.ok(preview);
+  assert.match(preview, /AI ilə CV analizi/);
+  assert.match(preview, /Nəticələr CV-ni yüklədikdən sonra hazırlanır/);
+  assert.equal((preview.match(/<li>/g) || []).length, 4);
+  assert.doesNotMatch(preview, /<a\b|<button\b/);
+  const actions = DIZAYN_HTML.match(/<div class="hero-actions">[\s\S]*?<\/div>/)?.[0];
+  assert.ok(actions);
+  assert.match(actions, /href="#cv-yoxla"[^>]*>CV-ni yoxla/);
+  assert.match(DIZAYN_HTML, /id="cv-yoxla"/);
+  assert.match(DIZAYN_HTML, /id="cv-form"/);
+  assert.doesNotMatch(DIZAYN_HTML, /72\/100|data-count="72"|cv-flag|rewrite-score|id="(?:reyler|reviews|carousel-[^"]+)"/);
+  assert.doesNotMatch(SOURCE, /#reviews|#carousel-/);
+});
 const constant = (source, name) => new RegExp(`const ${name} =\\s*"([^"]+)"`).exec(source)?.[1];
 
 test("server-mode CV privacy note states what the backend really does, on both pages", async () => {
@@ -323,7 +391,6 @@ test("server-mode CV privacy note states what the backend really does, on both p
   const server = { id: 1, email: "a@example.com", first_name: "A", last_name: "B", specialty_id: "frontend" };
   const app = await setup(fakeServer(server));
   assert.match(app.node("cv-privacy-note").textContent, /Gemini-yə ötürülə bilər/);
-  assert.match(app.node("cv-privacy-note").textContent, /hesaba daxil ol/);
   assert.match(app.node("cv-file-hint").textContent, /serverə göndərilir/);
   const faq = app.node("faq-privacy-answer").textContent;
   assert.match(faq, /ilk 15 000 simvolu/);
@@ -366,7 +433,6 @@ test("submitting the partner or newsletter form (Enter key) sends nothing and sh
   const requests = [];
   const server = { id: 1, email: "a@example.com", first_name: "A", last_name: "B", specialty_id: "frontend" };
   const app = await setup(fakeServer(server, requests));
-  const toasts = [];
   vm.runInContext("globalThis.__toasts = []; showToast = (m, t) => __toasts.push([m, t]);", app.context);
   const before = requests.length;
   await app.node("partner-form").listeners.submit[0]({ preventDefault() {} });
@@ -381,32 +447,31 @@ test("pricing card and FAQ match what the code really does", () => {
   assert.match(pricing, /limit tətbiq edilmir/);
   assert.match(pricing, /Premium heç bir bölməni kilidləmir/);
   assert.match(pricing, /Planlaşdırılır: canlı vakansiya uyğunluğu/);
-  assert.match(pricing, /AI Mentor sayt serverlə açılanda və hesaba daxil olanda real AI ilə cavab verir/);
+  assert.match(pricing, /AI Mentor pulsuz betaya daxildir/);
   assert.doesNotMatch(PAGE + SOURCE, /Ayda 1 CV analizi|Limitsiz CV analizi|İlk 30 tələbə|Ən Populyar|Premium-a keç|ilk pilot pulsuzdur/i);
   const faq = /Pulsuz və Premium arasında fərq nədir[\s\S]*?<\/p>/.exec(PAGE)[0];
   assert.match(faq, /funksional fərq yoxdur/);
-  assert.match(faq, /vakansiyalar nümunədir/);
+  assert.match(faq, /vakansiyalar nümunədir/i);
   assert.match(section("panel-jobs"), /real elan deyil/);
-  assert.match(PAGE, /Demo · AI deyil/);
+  assert.match(PAGE, /Hazır cavablar · Nümunə/);
 });
 
-test("demo payment has no card fields, only the test card example, and unlocks nothing", async () => {
+test("Premium preview opens and closes without collecting data or changing account state", async () => {
   const modal = section("pay-modal");
-  assert.doesNotMatch(modal, /<input|<select|<textarea/);
-  assert.match(modal, /kart məlumatı daxil etmə/);
-  assert.match(modal, /4242 4242 4242 4242/);
-  assert.doesNotMatch(SOURCE, /luhnValid|expiryValid|payNumber|payCvv|#pay-name|#pay-number/);
+  assert.doesNotMatch(modal, /<form|<input|<select|<textarea/);
+  assert.match(modal, /kart məlumatı daxil edilmir, abunəlik aktivləşmir və ödəniş alınmır/);
 
   const requests = [];
   const storage = new Map();
   const server = { id: 1, email: "a@example.com", first_name: "A", last_name: "B", specialty_id: "frontend" };
   const app = await setup(fakeServer(server, requests), storage);
-  vm.runInContext("globalThis.__toasts = []; showToast = (m) => __toasts.push(m); setTimeout = (fn) => { fn(); return 0; };", app.context);
-  vm.runInContext("openPayment()", app.context);
-  await app.node("pay-form").listeners.submit[0]({ preventDefault() {} });
-  assert.deepEqual([...vm.runInContext("__toasts", app.context)], ["Demo ödəniş nümunəsi tamamlandı. Pul çıxılmadı."]);
-  assert.equal(JSON.parse(storage.get("profil:a@example.com")).premium, true);
-  assert.equal(vm.runInContext("apiUser.premium", app.context), true);
-  assert.deepEqual(requests.filter((r) => r.method !== "GET"), [], "payment sends nothing to the server");
-  assert.equal(app.node("user-plan").textContent, "Demo Premium (imkan açmır)");
+  const dialog = app.node("pay-modal");
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => { dialog.open = false; };
+  app.node('[data-plan="premium"]').listeners.click[0]();
+  assert.equal(dialog.open, true);
+  app.node("pay-done").listeners.click[0]();
+  assert.equal(dialog.open, false);
+  assert.deepEqual(requests.filter((r) => r.method !== "GET"), []);
+  assert.equal(storage.has("profil:a@example.com"), false);
 });

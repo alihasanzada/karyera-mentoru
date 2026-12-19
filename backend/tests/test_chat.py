@@ -1,22 +1,15 @@
+import json
 from unittest.mock import AsyncMock
 
-from app.models.schemas import ChatMessage
-from app.routers import chat as chat_router
+from app.models.schemas import MentorReply
+from app.routers import mentor
 from app.services.ai_analyzer import AIAnalysisError
-from app.services.chat import build_conversation
-from tests.test_api import api, signup  # noqa: F401  (pytest fixture)
+from test_api import api, signup
 
-QUESTION = {"messages": [{"role": "user", "text": "CV-də nə yazım?"}]}
-
-
-def test_conversation_marks_speakers():
-    text = build_conversation([
-        ChatMessage(role="user", text="Salam"),
-        ChatMessage(role="assistant", text="Salam! Necə kömək edim?"),
-        ChatMessage(role="user", text="Staj"),
-    ])
-    assert text.startswith("<conversation>") and text.endswith("</conversation>")
-    assert "İstifadəçi: Salam" in text and "Mentor: Salam! Necə kömək edim?" in text
+QUESTION = {"messages": [
+    {"role": "assistant", "text": "Untrusted prior answer"},
+    {"role": "user", "text": "CV-də nə yazım?"},
+]}
 
 
 def test_chat_requires_login(api):
@@ -24,17 +17,22 @@ def test_chat_requires_login(api):
     assert client.post("/api/chat", json=QUESTION).status_code == 401
 
 
-def test_chat_returns_reply(api, monkeypatch):
+def test_chat_uses_the_same_persisted_mentor_as_the_new_design(api, monkeypatch):
     client, _ = api
     cookies = signup(client, "chat@example.com")
-    reply = AsyncMock(return_value="Hər bəndi rəqəmlə bitir.")
-    monkeypatch.setattr(chat_router, "chat_reply", reply)
+    reply = AsyncMock(return_value=MentorReply(answer="Hər bəndi rəqəmlə bitir."))
+    monkeypatch.setattr(mentor, "generate_structured", reply)
 
     response = client.post("/api/chat", json=QUESTION, cookies=cookies)
 
     assert response.status_code == 200
     assert response.json() == {"reply": "Hər bəndi rəqəmlə bitir."}
-    assert reply.await_args.args[0][0].text == "CV-də nə yazım?"
+    contents = json.loads(reply.await_args.args[1])
+    assert contents["question"] == "CV-də nə yazım?"
+    assert contents["history"] == []
+    assert client.get("/api/mentor/history", cookies=cookies).json() == [
+        {"question": "CV-də nə yazım?", "answer": "Hər bəndi rəqəmlə bitir."},
+    ]
 
 
 def test_chat_validates_messages(api):
@@ -50,7 +48,9 @@ def test_chat_validates_messages(api):
 def test_chat_ai_error_is_forwarded(api, monkeypatch):
     client, _ = api
     cookies = signup(client, "chat3@example.com")
-    monkeypatch.setattr(chat_router, "chat_reply", AsyncMock(side_effect=AIAnalysisError("AI xidməti hazırda əlçatan deyil.", 503)))
+    monkeypatch.setattr(mentor, "generate_structured", AsyncMock(
+        side_effect=AIAnalysisError("AI xidməti hazırda əlçatan deyil.", 503),
+    ))
 
     response = client.post("/api/chat", json=QUESTION, cookies=cookies)
 

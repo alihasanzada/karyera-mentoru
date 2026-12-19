@@ -1,27 +1,64 @@
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import inspect, text
 
 from app.config import BASE_DIR, settings
 from app.db import db_models  # noqa: F401  (registers ORM tables on Base.metadata)
 from app.db.database import Base, engine
-from app.routers import applications, auth, chat, cv, evaluate, history, match, roadmap
+from app.db.profile_migration import backfill_design_profiles
+from app.models.schemas import EvaluationResponse, RoadmapResponse
+from app.routers import applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
+from app.services.ai_analyzer import AIAnalysisError
+from app.services.inflight import InFlight
+from app.services.request_limits import BetaRequestLimits
 
-Base.metadata.create_all(bind=engine)
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    backfill_design_profiles(engine)
+    app.state.request_limits = BetaRequestLimits()
+    app.state.evaluations = InFlight[EvaluationResponse]()
+    app.state.roadmaps = InFlight[RoadmapResponse]()
+    try:
+        yield
+    finally:
+        await app.state.evaluations.close()
+        await app.state.roadmaps.close()
 
 
-def _add_missing_user_columns() -> None:
-    # create_all does not alter existing tables; add profile columns to older databases.
-    existing = {c["name"] for c in inspect(engine).get_columns("users")}
-    with engine.begin() as conn:
-        for name in ("first_name", "last_name", "specialty_id"):
-            if name not in existing:
-                conn.execute(text(f"ALTER TABLE users ADD COLUMN {name} VARCHAR NOT NULL DEFAULT ''"))
+app = FastAPI(title=settings.app_name, version="0.7.0", lifespan=lifespan)
+app.state.request_limits = BetaRequestLimits()
 
 
-_add_missing_user_columns()
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    # An error's input may be the entire submitted body, even for a missing field.
+    details = []
+    for error in exc.errors():
+        detail = {key: error[key] for key in ("loc", "msg", "type")}
+        bounds = {key: value for key, value in (error.get("ctx") or {}).items()
+                  if key in {"min_length", "max_length", "ge", "gt", "le", "lt"}
+                  and isinstance(value, (int, float))}
+        if bounds:
+            detail["ctx"] = bounds
+        details.append(detail)
+    headers = {"Cache-Control": "no-store"} if request.url.path.startswith("/api/auth/") else None
+    return JSONResponse({"detail": details}, status_code=422, headers=headers)
 
-app = FastAPI(title=settings.app_name, version="0.7.0")
+
+@app.exception_handler(AIAnalysisError)
+async def analysis_error(_request: Request, exc: AIAnalysisError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, status_code=exc.status_code)
+
+
+@app.middleware("http")
+async def limit_requests(request, call_next):
+    return await app.state.request_limits(request, call_next)
+
+
 app.include_router(auth.router)
 app.include_router(cv.router)
 app.include_router(match.router)
@@ -29,6 +66,8 @@ app.include_router(history.router)
 app.include_router(evaluate.router)
 app.include_router(roadmap.router)
 app.include_router(applications.router)
+app.include_router(profile.router)
+app.include_router(mentor.router)
 app.include_router(chat.router)
 
 
