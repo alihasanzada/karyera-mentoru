@@ -58,3 +58,15 @@ def test_career_gap_merges_insights():
     assert gap.skills[0].priority == "critical"
     assert gap.skills[0].why_it_matters == "w"
     assert gap.skills[1].priority is None
+
+
+def test_generated_roadmap_fills_every_day_without_altering_legacy_schema():
+    from app.services.roadmap import GeneratedRoadmap
+    def phase(day):
+        return dict(goal="goal", milestone="milestone", tasks=[
+            dict(day=day, title="task", details="details", deliverable="output")
+        ])
+    generated = GeneratedRoadmap(summary="summary", gaps=[], foundation=phase(1), practice=phase(8), interview=phase(15))
+    for name, (_, _, first, last) in PHASES.items():
+        assert [task.day for task in getattr(generated, name).tasks] == list(range(first, last + 1))
+        assert getattr(generated, name).tasks[0].title == "task"

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, File, HTTPException, UploadFile, Depends
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile, Depends
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from app.db.database import get_db
@@ -11,6 +11,14 @@ from app.services.matcher import ROLES
 from app.services.pdf_parser import PDFParseError, extract_text_from_pdf
 
 router = APIRouter(prefix="/api/cv", tags=["CV"])
+
+
+CV_CONSENT_VERSION = "2026-12-v1"
+
+
+def require_cv_consent(consent: bool) -> None:
+    if not consent:
+        raise HTTPException(422, "CV məlumatlarının emalı üçün razılıq tələb olunur.")
 
 
 async def read_pdf(file: UploadFile, *, field_id: str | None = None) -> tuple[str, int]:
@@ -39,7 +47,8 @@ async def read_pdf(file: UploadFile, *, field_id: str | None = None) -> tuple[st
 
 
 @router.post("/upload", response_model=UploadResponse)
-async def upload_cv(file: UploadFile = File(...), client_id: str = Depends(get_client_id)):
+async def upload_cv(file: UploadFile = File(...), consent: bool = Form(False), client_id: str = Depends(get_client_id)):
+    require_cv_consent(consent)
     text, pages = await read_pdf(file)
     return UploadResponse(
         filename=file.filename, pages=pages, characters=len(text), text=text
@@ -49,11 +58,13 @@ async def upload_cv(file: UploadFile = File(...), client_id: str = Depends(get_c
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze_cv_endpoint(
     file: UploadFile = File(...),
+    consent: bool = Form(False),
     client_id: str = Depends(get_client_id),
     db: Session = Depends(get_db),
 ):
+    require_cv_consent(consent)
     text, pages = await read_pdf(file)
     analysis = await analyze_cv(text)
     result = AnalyzeResponse(filename=file.filename, pages=pages, analysis=analysis)
-    save_record(db, client_id, "cv", file.filename, result, score=analysis.cv_score)
+    save_record(db, client_id, "cv", file.filename, result, score=analysis.cv_score, consent_version=CV_CONSENT_VERSION)
     return result

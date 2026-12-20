@@ -365,6 +365,7 @@
 
         <!-- Yükləmə forması -->
         <form class="card cv-form" id="cv-form" novalidate>
+            <p id="cv-auth-hint" class="form-note" hidden>CV analizi üçün əvvəlcə daxil ol və ya qeydiyyatdan keç.</p>
           <!-- PDF zonası -->
           <div class="field">
             <span class="field-label" id="cv-file-label">CV faylı</span>
@@ -835,8 +836,8 @@
       <nav class="footer-col" aria-label="Hüquqi məlumat">
         <p class="footer-title">Hüquqi</p>
         <ul class="footer-links">
-          <li><button type="button" class="link-btn" data-soon>Məxfilik siyasəti</button></li>
-          <li><button type="button" class="link-btn" data-soon>İstifadə şərtləri</button></li>
+          <li><a class="link-btn" href="legal.html#privacy">Məxfilik siyasəti</a></li>
+          <li><a class="link-btn" href="legal.html#terms">İstifadə şərtləri</a></li>
         </ul>
       </nav>
     </div>
@@ -942,6 +943,7 @@
             <input type="checkbox" id="reg-consent" aria-describedby="reg-consent-error">
             <span>Məxfilik siyasəti və istifadə şərtləri ilə razıyam</span>
           </label>
+          <p class="form-note"><a href="legal.html#privacy" target="_blank" rel="noopener">Məxfilik siyasəti</a> · <a href="legal.html#terms" target="_blank" rel="noopener">İstifadə şərtləri</a></p>
           <p class="field-error" id="reg-consent-error" role="alert"></p>
         </div>
         <p class="form-error" id="register-error" role="alert"></p>

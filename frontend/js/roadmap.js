@@ -140,11 +140,15 @@ function rmPhase(p, d, stats) {
         (byDay[period] = byDay[period] || []).push({ t, i });
     });
 
+    if (!legacy) {
+        const [first, last] = p.days.split("-").map(Number);
+        for (let day = first; day <= last; day++) byDay[day] ||= [];
+    }
     const days = Object.keys(byDay).map(Number).sort((a, b) => a - b).map((w) => `
     <div>
       <h4 class="text-xs font-semibold uppercase tracking-wide text-slate-400 mb-2">${legacy ? "Həftə" : "Gün"} ${w}</h4>
       <ul class="space-y-2">
-        ${byDay[w].map(({ t, i }) => `
+        ${byDay[w].length ? byDay[w].map(({ t, i }) => `
           <li class="border border-slate-200 rounded-lg p-3">
             <label class="flex items-start gap-3 cursor-pointer">
               <input type="checkbox" data-task="${p.key}-${i}" class="mt-1 h-4 w-4 accent-indigo-600" ${done.has(`${p.key}-${i}`) ? "checked" : ""}>
@@ -154,7 +158,7 @@ function rmPhase(p, d, stats) {
                 <p class="text-xs text-slate-500 mt-1">Nəticə: ${esc(t.deliverable)}</p>
               </div>
             </label>
-          </li>`).join("")}
+          </li>`).join("") : '<li>Təkrar və istirahət günü — ayrıca tapşırıq yoxdur.</li>'}
       </ul>
     </div>`).join("");
 

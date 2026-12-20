@@ -9,7 +9,7 @@ from app.db.database import get_db
 from app.db.db_models import AnalysisRecord
 from app.deps import get_client_id
 from app.models.schemas import HistoryDetail, HistoryItem
-from app.services.history import delete_roadmaps
+from app.services.history import MAX_PER_CLIENT, delete_analysis_cache, delete_roadmaps
 
 router = APIRouter(prefix="/api/history", tags=["History"])
 
@@ -49,7 +49,7 @@ def list_history(
     )).where(AnalysisRecord.client_id == client_id)
     if kind is not None:
         query = query.where(AnalysisRecord.kind == kind)
-    rows = db.scalars(query.order_by(AnalysisRecord.id.desc()).limit(20)).all()
+    rows = db.scalars(query.order_by(AnalysisRecord.id.desc()).limit(MAX_PER_CLIENT)).all()
     return [_item(r) for r in rows]
 
 
@@ -63,6 +63,7 @@ def get_history(record_id: int, client_id: str = Depends(get_client_id), db: Ses
 def delete_history(record_id: int, client_id: str = Depends(get_client_id), db: Session = Depends(get_db)):
     r = _get_own(db, client_id, record_id)
     delete_roadmaps(db, client_id, [record_id])
+    delete_analysis_cache(db, client_id, [record_id])
     db.delete(r)
     db.commit()
     return {"deleted": record_id}

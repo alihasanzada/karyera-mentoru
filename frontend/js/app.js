@@ -1,7 +1,7 @@
 const MAX_MB = 5;
 // Same wording as the server-mode note on the /dizayn/ page
 const CV_PRIVACY_NOTE =
-  "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Saytda silmə düyməsi yoxdur; ətraflı məlumat FAQ-dadır.";
+  "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Kabinetdə analizi, ona bağlı planı və analiz keşini silə bilərsən; ətraflı məlumat FAQ-dadır.";
 
 const state = { fields: [], history: [], latest: null, current: null, evaluating: false, user: null };
 let routeToken = 0;
@@ -227,7 +227,8 @@ function renderAuth(signup = false, notice = "") {
         <select id="signup-specialty" name="specialty_id" required class="${INPUT_CLS}"><option value="">Yüklənir...</option></select>
       </div>
       <label class="flex items-start gap-2 text-sm"><input name="consent" type="checkbox" required class="mt-1 h-4 w-4 accent-indigo-600">
-        <span>CV məlumatlarımın analiz üçün emal olunmasına razıyam.</span></label>` : "";
+        <span>Məxfilik siyasəti və istifadə şərtləri ilə razıyam.</span></label>
+      <p class="text-xs"><a href="/dizayn/legal.html#privacy" target="_blank" rel="noopener">Məxfilik siyasəti</a> · <a href="/dizayn/legal.html#terms" target="_blank" rel="noopener">İstifadə şərtləri</a></p>` : "";
   $("view").innerHTML = `<div class="max-w-md mx-auto mt-12 ${CARD} p-8">
     <h1 class="text-2xl font-bold mb-2">Karyera Mentoru</h1>
     <p class="text-sm text-slate-500 mb-6">${signup ? "Yeni hesab yarat" : "Hesabına daxil ol"}</p>
@@ -465,7 +466,7 @@ async function renderDashboard() {
       </div>${progressBar(s)}</div>`;
   };
 
-  const recent = state.history.slice(0, 5);
+  const recent = state.history;
   const recentHtml = recent.map((h) => `
     <li>
       <button data-open="${h.id}" class="w-full flex items-center justify-between gap-3 py-3 px-2 text-left hover:bg-slate-50 rounded-lg">
@@ -475,6 +476,7 @@ async function renderDashboard() {
         </div>
         <span class="font-bold ${tone(h.score ?? 0).text}">${h.score ?? "-"}</span>
       </button>
+      <button data-delete-analysis="${h.id}" class="text-sm text-red-700 px-2 pb-2">Analizi sil</button>
     </li>`).join("");
 
   $("view").innerHTML = header + `
@@ -571,6 +573,7 @@ async function runEvaluate() {
   const token = routeToken;
   form.append("file", file);
   form.append("field_id", $("cv-field").value);
+  form.append("consent", "true");
 
   state.evaluating = true;
   $("cv-run").disabled = true;
@@ -748,6 +751,26 @@ $("logout-btn").addEventListener("click", async () => {
 window.addEventListener("hashchange", route);
 
 $("view").addEventListener("click", async (ev) => {
+  const remove = ev.target.closest("[data-delete-analysis]");
+  if (remove && !remove.disabled) {
+    if (!window.confirm("Analiz və ona bağlı yol xəritəsi silinsin?")) return;
+    const epoch = sessionEpoch;
+    remove.disabled = true;
+    try {
+      const id = Number(remove.dataset.deleteAnalysis);
+      await api("/api/history/" + id, { method: "DELETE" });
+      if (epoch !== sessionEpoch) return;
+      state.history = state.history.filter((entry) => entry.id !== id);
+      if (state.latest?._id === id) state.latest = null;
+      if (state.current?._id === id) state.current = null;
+      await route();
+    } catch (error) {
+      if (epoch === sessionEpoch) notify(error.message, true);
+    } finally {
+      remove.disabled = false;
+    }
+    return;
+  }
   const btn = ev.target.closest("[data-open]");
   if (!btn || btn.disabled) return;
   btn.disabled = true;

@@ -148,7 +148,7 @@ def test_entire_catalog_through_mocked_sdk_and_real_app(tmp_path, monkeypatch):
                         pdf = fictional_pdf((expected["marker"], "Reviewed 12 documents", "Portfolio project",
                                              expected["excerpt"]))
                         async def post_cv():
-                            return await client.post("/api/evaluate", data={"field_id": field},
+                            return await client.post("/api/evaluate", data={"consent": "true", "field_id": field},
                                                      files={"file": ("private-fixture.pdf", pdf)})
 
                         async def reject(send):

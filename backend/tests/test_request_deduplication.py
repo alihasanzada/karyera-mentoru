@@ -91,7 +91,7 @@ def test_evaluation_deduplicates_provider_and_history_but_keeps_refresh_and_owne
         ) as client:
             async def upload(owner=1, filename="fictional.pdf", refresh=False):
                 return await client.post("/api/evaluate", params={"refresh": str(refresh).lower()},
-                                         data={"field_id": "cybersecurity"}, headers=cookie(owner),
+                                         data={"consent": "true", "field_id": "cybersecurity"}, headers=cookie(owner),
                                          files={"file": (filename, pdf_bytes, "application/pdf")})
 
             first, duplicate = await overlap(upload, app.state.evaluations, release, monkeypatch)
