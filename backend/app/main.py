@@ -59,8 +59,12 @@ async def analysis_error(_request: Request, exc: AIAnalysisError) -> JSONRespons
 
 
 @app.middleware("http")
-async def limit_requests(request, call_next):
-    return await app.state.request_limits(request, call_next)
+async def apply_http_policies(request, call_next):
+    response = await app.state.request_limits(request, call_next)
+    if request.url.path in {"/dizayn/", "/dizayn/index.html"}:
+        # Revalidate the entry point so it discovers the current API client after a deploy.
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 app.include_router(auth.router)
