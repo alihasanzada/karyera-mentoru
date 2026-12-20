@@ -22,13 +22,30 @@ class Settings(BaseSettings):
     smtp_from: str = ""
     smtp_username: str = ""
     smtp_password: SecretStr = SecretStr("")
+    email_provider: Literal["smtp", "brevo"] = "smtp"
+    brevo_api_key: SecretStr = SecretStr("")
+    brevo_from_email: str = ""
 
     # Application
     app_name: str = "Karyera Mentoru"
     max_upload_mb: int = 5
     database_path: Path = BASE_DIR / "karyera.db"
+    database_url: SecretStr = SecretStr("")
+    render: bool = False  # Set automatically by Render.
 
     model_config = SettingsConfigDict(env_file=BASE_DIR / ".env", extra="ignore")
+
+    def check_render_config(self) -> None:
+        if not self.render:
+            return
+        if not self.database_url.get_secret_value():
+            raise RuntimeError("DATABASE_URL is required on Render.")
+        if self.auth_mode != "email-otp" or self.email_provider != "brevo":
+            raise RuntimeError("Set AUTH_MODE=email-otp and EMAIL_PROVIDER=brevo on Render.")
+        if not self.brevo_from_email or not self.brevo_api_key.get_secret_value():
+            raise RuntimeError("BREVO_FROM_EMAIL and BREVO_API_KEY are required on Render.")
+        if len(self.otp_secret.get_secret_value().encode("utf-8")) < 32:
+            raise RuntimeError("Set a fresh OTP_SECRET of at least 32 bytes on Render.")
 
     @property
     def model_chain(self) -> list[str]:

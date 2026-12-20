@@ -13,7 +13,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8679
 ```
 
-Open [the canonical beta](http://127.0.0.1:8679/dizayn/). Use `/dizayn/` for browser tests and the presentation, and `/dizayn/#kabinet` for the signed-in dashboard. The API docs are at `/docs`, and `/` serves the original interface. On other platforms create the virtual environment with `python3.12 -m venv .venv` and use `.venv/bin/python` for the same commands.
+Open [the canonical beta](http://127.0.0.1:8679/dizayn/). The root URL redirects to `/dizayn/`. The signed-in dashboard is at `/dizayn/#kabinet` and the API docs are at `/docs`. On other platforms create the virtual environment with `python3.12 -m venv .venv` and use `.venv/bin/python` for the same commands.
 
 In VS Code, press **Ctrl+Shift+B** or select **Tasks: Run Task → Start Karyera Mentoru Beta**. The workspace task uses `.venv`, starts FastAPI on port 8679 and opens `/dizayn/`. If a matching beta is already running, it opens that server. If a different service occupies the port, the task reports the conflict. Use **Tasks: Terminate Task** to stop a server started by the task.
 
@@ -23,7 +23,7 @@ The [Gemini evaluation guide](backend/evaluations/README.md) describes the offli
 
 ### Email verification
 
-Both `/` and `/dizayn/` use the backend's `AUTH_MODE`. The default `password` mode preserves existing beta sign-in. Configure the following variables for a separate test instance, set `AUTH_MODE=email-otp`, and verify delivery and sign-in with an authorized inbox. After validation, set `AUTH_MODE=email-otp` in the intended deployment and restart the server. In that mode, missing configuration or failed delivery blocks sign-in.
+The website uses the backend's `AUTH_MODE`. The default `password` mode preserves existing beta sign-in. Configure the following variables for a separate test instance, set `AUTH_MODE=email-otp`, and verify delivery and sign-in with an authorized inbox. After validation, set `AUTH_MODE=email-otp` in the intended deployment and restart the server. In that mode, missing configuration or failed delivery blocks sign-in.
 
 | Variable | Value |
 | --- | --- |
@@ -36,6 +36,35 @@ Both `/` and `/dizayn/` use the backend's `AUTH_MODE`. The default `password` mo
 Codes expire after 5 minutes, can be tried 5 times, and can be resent after 60 seconds. A successful resend replaces the earlier code. Selecting email OTP requires users with older password-only sessions to sign in again. Serve production deployments over HTTPS for secure cookies. The file-opened design preview supports anonymous demo analysis only.
 
 [Google App Passwords](https://support.google.com/accounts/answer/185833)
+
+## Cloud beta on Render
+
+Create a Python Web Service from the deployment branch and leave the root directory
+blank. Use `pip install -r backend/requirements.txt` to build and
+`uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT --workers 1`
+to start. Set the health check to `/health` and open `/dizayn/` for the redesigned site.
+Use one worker for the beta's in-process request limits.
+
+Set these values in the Render Environment tab:
+
+| Variable | Value |
+| --- | --- |
+| `PYTHON_VERSION` | `3.12.10` |
+| `DATABASE_URL` | The cloud beta's pooled Neon Postgres URL, including its TLS options |
+| `AUTH_MODE` | `email-otp` |
+| `OTP_SECRET` | A new randomly generated secret of at least 32 bytes |
+| `EMAIL_PROVIDER` | `brevo` |
+| `BREVO_API_KEY` | The Brevo API key scoped to transactional email |
+| `BREVO_FROM_EMAIL` | The registered Brevo sender address |
+
+Generate a new OTP secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+in your own terminal. Enter the values directly in Render. Use a fresh cloud database
+and keep the local database and `.env` on your laptop. On first startup the app
+creates missing tables. Local development still defaults to SQLite and SMTP.
+
+The site and OTP can be checked independently of AI features. Set `GEMINI_API_KEY`
+only when you have an approved key for the cloud deployment. After deployment, test
+a synthetic account and OTP login, then redeploy and verify the account still works.
 
 ## Tests
 ```bash

@@ -5,7 +5,10 @@ import pytest
 from pydantic import SecretStr
 
 # This runs before pytest imports any API, ORM or provider module during collection.
-os.environ.update(DATABASE_PATH=":memory:", GEMINI_API_KEY="", SMTP_HOST="", SMTP_PASSWORD="")
+os.environ.update(
+    DATABASE_PATH=":memory:", DATABASE_URL="", GEMINI_API_KEY="", RENDER="false",
+    EMAIL_PROVIDER="smtp", BREVO_API_KEY="", SMTP_HOST="", SMTP_PASSWORD="",
+)
 
 from app.config import settings
 
@@ -25,6 +28,9 @@ def delivered_mail(monkeypatch):
             otp_email.smtplib, constructor,
             Mock(side_effect=AssertionError("Tests must mock SMTP delivery")),
         )
+    monkeypatch.setattr(
+        otp_email.httpx, "post", Mock(side_effect=AssertionError("Tests must mock Brevo delivery")),
+    )
     monkeypatch.setattr(login_otp.settings, "auth_mode", "email-otp")
     monkeypatch.setattr(login_otp.settings, "otp_secret", SecretStr("test-suite-only-otp-key-32-bytes-min"))
     monkeypatch.setattr(login_otp, "send_login_code", delivery)

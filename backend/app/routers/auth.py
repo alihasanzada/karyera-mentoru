@@ -112,18 +112,20 @@ def _create_user(db: Session, email: str, password_hash: str) -> User:
 def _login(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
     token = (VERIFIED_SESSION_PREFIX if otp_verified else "") + secrets.token_urlsafe(32)
     account = _public(user, load_profile(db, user.id))
-    db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id,
-                        expires_at=datetime.now(timezone.utc) + timedelta(days=SESSION_DAYS)))
+    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=SESSION_DAYS)
+    db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id, expires_at=expires_at))
     db.commit()
     response.set_cookie("session", token, max_age=SESSION_DAYS * 86400,
-                        httponly=True, secure=request.url.scheme == "https", samesite="strict", path="/")
+                        httponly=True, secure=settings.render or request.url.scheme == "https",
+                        samesite="strict", path="/")
     response.headers["Cache-Control"] = "no-store"
     return account
 
 
 def _challenge_response(response: Response, request: Request, token: str) -> dict[str, int]:
     response.set_cookie(login_otp.OTP_COOKIE, token, max_age=login_otp.OTP_AGE,
-                        httponly=True, secure=request.url.scheme == "https", samesite="strict", path="/api/auth")
+                        httponly=True, secure=settings.render or request.url.scheme == "https",
+                        samesite="strict", path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
     return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
 

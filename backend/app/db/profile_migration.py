@@ -1,11 +1,12 @@
 from sqlalchemy import Connection, Engine, inspect, text
-from sqlalchemy.dialects.sqlite import insert
-
+from app.db.database import upsert
 from app.db.db_models import UserProfile
 from app.models.schemas import ProfileInput
 
 
 def has_legacy_design_columns(connection: Connection) -> bool:
+    if connection.dialect.name != "sqlite":
+        return False
     key = "has_legacy_design_columns"
     if key not in connection.info:
         columns = {"first_name", "last_name", "specialty_id"}
@@ -35,4 +36,4 @@ def backfill_design_profiles(engine: Engine) -> None:
             if profile.name or profile.surname or profile.field_id:
                 profiles.append({"user_id": row["id"], "profile_json": profile.model_dump_json()})
         if profiles:
-            connection.execute(insert(UserProfile).on_conflict_do_nothing(), profiles)
+            connection.execute(upsert(connection, UserProfile).on_conflict_do_nothing(), profiles)
