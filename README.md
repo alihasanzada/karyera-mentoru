@@ -13,7 +13,7 @@ if (!(Test-Path .env)) { Copy-Item .env.example .env }
 .\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8679
 ```
 
-Open [the canonical beta](http://127.0.0.1:8679/dizayn/). Use `/dizayn/` for browser tests and the presentation, and `/dizayn/#kabinet` for the signed-in dashboard. The API docs are at `/docs`, and `/` serves the original interface. On other platforms create the virtual environment with `python3.12 -m venv .venv` and use `.venv/bin/python` for the same commands.
+Open [the canonical beta](http://127.0.0.1:8679/dizayn/). The root URL redirects to `/dizayn/`. The signed-in dashboard is at `/dizayn/#kabinet` and the API docs are at `/docs`. On other platforms create the virtual environment with `python3.12 -m venv .venv` and use `.venv/bin/python` for the same commands.
 
 In VS Code, press **Ctrl+Shift+B** or select **Tasks: Run Task → Start Karyera Mentoru Beta**. The workspace task uses `.venv`, starts FastAPI on port 8679 and opens `/dizayn/`. If a matching beta is already running, it opens that server. If a different service occupies the port, the task reports the conflict. Use **Tasks: Terminate Task** to stop a server started by the task.
 
@@ -23,7 +23,7 @@ The [Gemini evaluation guide](backend/evaluations/README.md) describes the offli
 
 ### Email verification
 
-Both `/` and `/dizayn/` use the backend's `AUTH_MODE`. The default `password` mode preserves existing beta sign-in. Configure the following variables for a separate test instance, set `AUTH_MODE=email-otp`, and verify delivery and sign-in with an authorized inbox. After validation, set `AUTH_MODE=email-otp` in the intended deployment and restart the server. In that mode, missing configuration or failed delivery blocks sign-in.
+The website uses the backend's `AUTH_MODE`. The default `password` mode preserves existing beta sign-in. Configure the following variables for a separate test instance, set `AUTH_MODE=email-otp`, and verify delivery and sign-in with an authorized inbox. After validation, set `AUTH_MODE=email-otp` in the intended deployment and restart the server. In that mode, missing configuration or failed delivery blocks sign-in.
 
 | Variable | Value |
 | --- | --- |

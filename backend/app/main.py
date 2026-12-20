@@ -2,7 +2,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, settings
@@ -78,9 +78,10 @@ def health():
     return {"status": "ok"}
 
 
-# Serves the `dizayn/` site (landing page + API-connected CV check) at `/dizayn/`.
-# Must be mounted before `/`, which would otherwise catch these paths.
-app.mount("/dizayn", StaticFiles(directory=BASE_DIR / "dizayn", html=True), name="dizayn")
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+def homepage():
+    return RedirectResponse("/dizayn/", status_code=308)
 
-# Serves the `frontend/` directory at `/`
-app.mount("/", StaticFiles(directory=BASE_DIR / "frontend", html=True), name="frontend")
+
+app.mount("/dizayn", StaticFiles(directory=BASE_DIR / "dizayn", html=True), name="dizayn")
