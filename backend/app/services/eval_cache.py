@@ -1,9 +1,9 @@
 import hashlib
 import json
 
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
+from app.db.database import upsert
 from app.db.db_models import EvaluationCache
 from app.models.schemas import EvaluationResponse
 from app.services.rubric import SCORING_VERSION
@@ -34,7 +34,7 @@ def for_upload(result: EvaluationResponse, filename: str, pages: int) -> Evaluat
 def put_cached(db: Session, key: str, result: EvaluationResponse) -> None:
     anonymous = for_upload(result, "", result.pages)
     data = anonymous.model_dump_json()
-    statement = insert(EvaluationCache).values(key=key, result_json=data)
+    statement = upsert(db.get_bind(), EvaluationCache).values(key=key, result_json=data)
     db.execute(statement.on_conflict_do_update(
         index_elements=[EvaluationCache.key], set_={"result_json": statement.excluded.result_json},
     ))

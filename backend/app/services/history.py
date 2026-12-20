@@ -2,12 +2,17 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord
+from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, User
 
 MAX_PER_CLIENT = 50
 
 
 def delete_roadmaps(db: Session, client_id: str, evaluation_ids: list[int]) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        # Roadmap creation and task updates lock the same evaluation rows.
+        db.execute(select(AnalysisRecord.id).where(
+            AnalysisRecord.client_id == client_id, AnalysisRecord.id.in_(evaluation_ids),
+        ).order_by(AnalysisRecord.id).with_for_update()).all()
     plans = select(RoadmapRecord.id).where(
         RoadmapRecord.client_id == client_id, RoadmapRecord.evaluation_id.in_(evaluation_ids),
     )
@@ -34,6 +39,10 @@ def save_record(
     cache_key: str | None = None,
     consent_version: str | None = None,
 ) -> int:
+    if db.get_bind().dialect.name == "postgresql":
+        # Serialize each account's insert and history pruning on Postgres.
+        user_id = int(client_id.removeprefix("user-"))
+        db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
     record = AnalysisRecord(
         client_id=client_id,
         kind=kind,

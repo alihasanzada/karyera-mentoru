@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+import httpx
 from pydantic import SecretStr
 import pytest
 
@@ -48,3 +49,42 @@ def test_incomplete_config_never_connects(monkeypatch):
     with pytest.raises(otp_email.EmailDeliveryError):
         otp_email.send_login_code("recipient@example.test", "012345")
     transport.assert_not_called()
+
+
+@pytest.fixture
+def brevo_settings(monkeypatch):
+    monkeypatch.setattr(otp_email.settings, "email_provider", "brevo")
+    monkeypatch.setattr(otp_email.settings, "brevo_from_email", "sender@example.test")
+    monkeypatch.setattr(otp_email.settings, "brevo_api_key", SecretStr("fixture-only-api-key"))
+
+
+def test_brevo_sends_login_code_over_https(monkeypatch, brevo_settings):
+    post = Mock(return_value=httpx.Response(201))
+    monkeypatch.setattr(otp_email.httpx, "post", post)
+
+    otp_email.send_login_code("recipient@example.test", "012345")
+
+    assert post.call_args.args == ("https://api.brevo.com/v3/smtp/email",)
+    options = post.call_args.kwargs
+    assert options["headers"]["api-key"] == "fixture-only-api-key"
+    assert options["json"]["sender"]["email"] == "sender@example.test"
+    assert options["json"]["to"] == [{"email": "recipient@example.test"}]
+    assert "012345" in options["json"]["textContent"]
+
+
+@pytest.mark.parametrize("failure", [401, 429, 503, httpx.ReadTimeout("fixture-only-sensitive-error")])
+def test_brevo_failure_keeps_provider_details_private(monkeypatch, brevo_settings, failure):
+    post = Mock(
+        side_effect=failure if isinstance(failure, Exception) else None,
+        return_value=httpx.Response(failure, text="fixture-only-provider-response")
+        if isinstance(failure, int) else None,
+    )
+    monkeypatch.setattr(otp_email.httpx, "post", post)
+    with pytest.raises(otp_email.EmailDeliveryError, match="^Email delivery unavailable$"):
+        otp_email.send_login_code("recipient@example.test", "012345")
+
+
+def test_brevo_missing_key_never_connects(monkeypatch, brevo_settings):
+    monkeypatch.setattr(otp_email.settings, "brevo_api_key", SecretStr(""))
+    with pytest.raises(otp_email.EmailDeliveryError):
+        otp_email.send_login_code("recipient@example.test", "012345")

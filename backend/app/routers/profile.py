@@ -1,8 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from app.db.database import get_db
+from app.db.database import get_db, upsert
 from app.db.db_models import User, UserProfile
 from app.deps import current_user
 from app.models.schemas import ProfileInput
@@ -22,7 +21,7 @@ def get_profile(user: User = Depends(current_user), db: Session = Depends(get_db
 
 
 def store_profile(db: Session, user_id: int, profile: ProfileInput) -> None:
-    statement = insert(UserProfile).values(user_id=user_id, profile_json=profile.model_dump_json())
+    statement = upsert(db.get_bind(), UserProfile).values(user_id=user_id, profile_json=profile.model_dump_json())
     db.execute(statement.on_conflict_do_update(
         index_elements=[UserProfile.user_id], set_={"profile_json": statement.excluded.profile_json},
     ))
