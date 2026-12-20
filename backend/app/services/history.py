@@ -2,7 +2,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord
+from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord
 
 MAX_PER_CLIENT = 50
 
@@ -15,6 +15,14 @@ def delete_roadmaps(db: Session, client_id: str, evaluation_ids: list[int]) -> N
     db.execute(delete(RoadmapRecord).where(RoadmapRecord.id.in_(plans)))
 
 
+def delete_analysis_cache(db: Session, client_id: str, ids: list[int]) -> None:
+    keys = select(AnalysisRecord.cache_key).where(
+        AnalysisRecord.client_id == client_id, AnalysisRecord.id.in_(ids),
+        AnalysisRecord.cache_key.is_not(None),
+    )
+    db.execute(delete(EvaluationCache).where(EvaluationCache.key.in_(keys)))
+
+
 def save_record(
     db: Session,
     client_id: str,
@@ -23,6 +31,8 @@ def save_record(
     result: BaseModel,
     field_id: str | None = None,
     score: int | None = None,
+    cache_key: str | None = None,
+    consent_version: str | None = None,
 ) -> int:
     record = AnalysisRecord(
         client_id=client_id,
@@ -30,6 +40,8 @@ def save_record(
         field_id=field_id,
         filename=filename,
         score=score,
+        cache_key=cache_key,
+        consent_version=consent_version,
         result_json=result.model_dump_json(),
     )
     db.add(record)
@@ -45,6 +57,7 @@ def save_record(
     ).all()
     if old_ids:
         delete_roadmaps(db, client_id, old_ids)
+        delete_analysis_cache(db, client_id, old_ids)
         db.execute(delete(AnalysisRecord).where(AnalysisRecord.id.in_(old_ids)))
     db.commit()
     return record_id

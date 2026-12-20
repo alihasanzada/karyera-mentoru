@@ -19,6 +19,8 @@ class AnalysisRecord(Base):
     field_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     filename: Mapped[str] = mapped_column(String(255))
     score: Mapped[int | None] = mapped_column(nullable=True)
+    cache_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     result_json: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 

@@ -386,7 +386,7 @@ test("server-mode CV privacy note states what the backend really does, on both p
   assert.equal(constant(ROOT_SOURCE, "CV_PRIVACY_NOTE"), note, "/ and /dizayn/ use the same wording");
   assert.match(ROOT_SOURCE, /id="cv-privacy"[^>]*>\$\{CV_PRIVACY_NOTE\}/);
   for (const fact of [/PDF serverə göndərilir/, /PDF-in özü daimi saxlanmır/, /15 000 simvolu/, /Gemini/,
-    /sitatlar tarixçədə/, /analiz keşində/, /silmə düyməsi yoxdur/]) assert.match(note, fact);
+    /sitatlar tarixçədə/, /analiz keşində/, /analiz keşini silə bilərsən/]) assert.match(note, fact);
 
   const server = { id: 1, email: "a@example.com", first_name: "A", last_name: "B", specialty_id: "frontend" };
   const app = await setup(fakeServer(server));
@@ -394,7 +394,7 @@ test("server-mode CV privacy note states what the backend really does, on both p
   assert.match(app.node("cv-file-hint").textContent, /serverə göndərilir/);
   const faq = app.node("faq-privacy-answer").textContent;
   assert.match(faq, /ilk 15 000 simvolu/);
-  assert.match(faq, /keşindəki nüsxə isə silinmir/);
+  assert.match(faq, /analiz keşini silə bilərsən/);
   assert.doesNotMatch(faq + note, /şifrələ|üçüncü tərəf|istədiyin vaxt silin/i, "no promises the code does not keep");
 });
 

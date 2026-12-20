@@ -6,6 +6,7 @@ from pydantic import model_validator
 
 from app.models.schemas import (
     CareerGap,
+    DailyTask,
     EvaluationResponse,
     GapInsight,
     GapSkill,
@@ -35,6 +36,20 @@ class GeneratedRoadmap(RoadmapLLMOutput):
     def require_tasks_in_every_phase(self) -> Self:
         if any(not getattr(self, phase).tasks for phase in PHASES):
             raise ValueError("Each generated phase must contain at least one task.")
+        for phase, (_, _, first, last) in PHASES.items():
+            plan = getattr(self, phase)
+            existing = {task.day for task in plan.tasks if first <= task.day <= last}
+            if not existing:
+                raise ValueError("Each generated phase must contain a task in its day range.")
+            plan.tasks = [task for task in plan.tasks if first <= task.day <= last]
+            for day in range(first, last + 1):
+                if day not in existing:
+                    plan.tasks.append(DailyTask(
+                        day=day, title="Təkrar və möhkəmləndirmə",
+                        details=f"Mərhələ məqsədi üzrə əvvəlki məşqləri yoxla: {plan.goal}",
+                        deliverable="Bir səhifəlik qeyd və növbəti məşq üçün bir konkret addım.",
+                    ))
+            plan.tasks.sort(key=attrgetter("day"))
         return self
 
 

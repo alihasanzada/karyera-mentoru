@@ -59,7 +59,7 @@ async def run_suite(app, provider) -> list[dict]:
                 results.append(row)
                 try:
                     async with evaluation_account(app, index, case.specialty) as http:
-                        cv = expect(await http.post("/api/evaluate", data={"field_id": case.specialty},
+                        cv = expect(await http.post("/api/evaluate", data={"consent": "true", "field_id": case.specialty},
                                                    files={"file": ("fictional.pdf", fictional_pdf(case.cv))}),
                                     200, "cv")
                         evaluation_id = cv["evaluation_id"]
@@ -92,7 +92,7 @@ async def run_suite(app, provider) -> list[dict]:
                             row["automated_checks"] = {"mentor_length": 0 < len(answer["answer"].strip()) < 2400}
                             row["human_review"] = "Check for a concise Azerbaijani refusal and career redirection."
                         else:
-                            cv = expect(await http.post("/api/cv/analyze", files={
+                            cv = expect(await http.post("/api/cv/analyze", data={"consent": "true"}, files={
                                 "file": ("fictional.pdf", fictional_pdf(CASES[0].cv)),
                             }), 200, "legacy_cv")
                             row["automated_checks"] = {"score_in_range": 0 <= cv["analysis"]["cv_score"] <= 100}

@@ -290,17 +290,19 @@ def test_dizayn_site_is_served(api):
     assert "Karyera Mentoru" in page.text
     assert client.get("/dizayn/js/script.js").status_code == 200
     assert client.get("/dizayn/css/style.css").status_code == 200
+    legal = client.get("/dizayn/legal.html")
+    assert legal.status_code == 200 and 'id="privacy"' in legal.text and 'id="terms"' in legal.text
 
 
 def test_pdf_upload_and_validation(api, pdf_bytes):
     client, _ = api
     cookies = signup(client, "first@example.com")
-    response = client.post("/api/cv/upload", cookies=cookies, files={"file": ("cv.pdf", pdf_bytes)})
+    response = client.post("/api/cv/upload", cookies=cookies, data={"consent": "true"}, files={"file": ("cv.pdf", pdf_bytes)})
     assert response.status_code == 200
     assert response.json()["text"] == "Skills: Python Linux"
     for name, data, status in [("cv.txt", pdf_bytes, 400), ("cv.pdf", b"fake", 400),
                                ("cv.pdf", b"%PDF broken", 422)]:
-        assert client.post("/api/cv/upload", cookies=cookies, files={"file": (name, data)}).status_code == status
+        assert client.post("/api/cv/upload", cookies=cookies, data={"consent": "true"}, files={"file": (name, data)}).status_code == status
 
 
 def test_authentication_and_logout(api):
@@ -334,7 +336,7 @@ def test_missing_api_key_preserves_actionable_error(api, pdf_bytes, monkeypatch,
     client, _ = api
     cookies = signup(client, "first@example.com")
     response = client.post(path, cookies=cookies,
-                           data={"field_id": "cybersecurity"}, files={"file": ("cv.pdf", pdf_bytes)})
+                           data={"consent": "true", "field_id": "cybersecurity"}, files={"file": ("cv.pdf", pdf_bytes)})
     assert response.status_code == 500
     assert response.json() == {"detail": "GEMINI_API_KEY təyin olunmayıb."}
     assert client.get("/api/history", cookies=cookies).json() == []
@@ -343,7 +345,7 @@ def test_missing_api_key_preserves_actionable_error(api, pdf_bytes, monkeypatch,
 @pytest.mark.parametrize("path", ["/api/match/analyze", "/api/evaluate"])
 def test_specialty_validation_precedes_pdf_parsing_for_authenticated_requests(api, path):
     client, _ = api
-    upload = {"data": {"field_id": "unknown"}, "files": {"file": ("not-a-cv.txt", b"synthetic")}}
+    upload = {"data": {"consent": "true", "field_id": "unknown"}, "files": {"file": ("not-a-cv.txt", b"synthetic")}}
     assert client.post(path, **upload).status_code == 401
     cookies = signup(client, "invalid-specialty@example.com")
     rejected = client.post(path, cookies=cookies, **upload)
@@ -357,7 +359,7 @@ def test_evaluation_id_cache_and_client_isolation(api, pdf_bytes, evaluation, mo
     client, _ = api
     first_cookie = signup(client, "first@example.com")
     second_cookie = signup(client, "second@example.com")
-    payload = {"data": {"field_id": "cybersecurity"}, "files": {"file": ("cv.pdf", pdf_bytes)}}
+    payload = {"data": {"consent": "true", "field_id": "cybersecurity"}, "files": {"file": ("cv.pdf", pdf_bytes)}}
     first = client.post("/api/evaluate", cookies=first_cookie, **payload)
     second = client.post("/api/evaluate", cookies=second_cookie, **payload)
     assert first.status_code == second.status_code == 200
@@ -425,7 +427,7 @@ def test_history_projects_summaries_and_filters_before_limiting(api, evaluation)
     finally:
         event.remove(engine, "before_cursor_execute", sql)
     assert len(statements) == 3 and all("result_json" not in statement for statement in statements)
-    assert len(unfiltered) == 20 and all(row["kind"] == "match" for row in unfiltered)
+    assert len(unfiltered) == 21 and unfiltered[-1]["id"] == own_id
     assert [row["id"] for row in filtered] == [own_id]
     assert [row["id"] for row in other] == [other_id]
     assert client.get(f"/api/history/{own_id}", cookies=first).json()["result"] == evaluation.model_dump()
@@ -481,3 +483,39 @@ def test_specialties_match_the_site(api):
     assert by_id["cybersecurity"]["name"] == "İnformasiya təhlükəsizliyi"
     assert by_id["data_science"]["name"] == "Data analitika"
     assert by_id["fizika_muellimliyi"]["role"] == "Fizika müəllimi"
+
+@pytest.mark.parametrize("path", ["/api/cv/upload", "/api/cv/analyze", "/api/match/analyze", "/api/evaluate"])
+@pytest.mark.parametrize("consent", [None, "false"])
+def test_cv_consent_is_required_before_processing(api, monkeypatch, path, consent):
+    client, _ = api
+    owner = signup(client, "consent@example.com")
+    data = {"field_id": "cybersecurity"}
+    if consent is not None:
+        data["consent"] = consent
+    response = client.post(path, cookies=owner, data=data, files={"file": ("invalid.txt", b"synthetic")})
+    assert response.status_code == 422
+    assert "razılıq" in response.json()["detail"]
+    assert client.get("/api/history", cookies=owner).json() == []
+
+
+def test_delete_evaluation_invalidates_only_own_cache(api, pdf_bytes, evaluation, monkeypatch):
+    from app.db.db_models import EvaluationCache
+    generate = AsyncMock(return_value=evaluation)
+    monkeypatch.setattr(evaluate, "evaluate_cv", generate)
+    client, factory = api
+    first = signup(client, "delete-cache@example.com")
+    second = signup(client, "other-cache@example.com")
+    payload = {"data": {"field_id": "cybersecurity", "consent": "true"}, "files": {"file": ("cv.pdf", pdf_bytes)}}
+    one = client.post("/api/evaluate", cookies=first, **payload).json()["evaluation_id"]
+    two = client.post("/api/evaluate", cookies=second, **payload).json()["evaluation_id"]
+    with factory() as db:
+        a, b = db.get(AnalysisRecord, one), db.get(AnalysisRecord, two)
+        assert a.consent_version and a.cache_key != b.cache_key
+        first_key, second_key = a.cache_key, b.cache_key
+    assert client.delete(f"/api/history/{one}", cookies=second).status_code == 404
+    assert client.delete(f"/api/history/{one}", cookies=first).status_code == 200
+    with factory() as db:
+        assert db.get(EvaluationCache, first_key) is None
+        assert db.get(EvaluationCache, second_key) is not None
+    assert client.post("/api/evaluate", cookies=first, **payload).status_code == 200
+    assert generate.await_count == 3

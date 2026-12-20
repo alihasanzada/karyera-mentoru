@@ -321,10 +321,10 @@ async function signedInUser(me) {
 // Server rejimində CV məxfilik mətnləri (backend davranışına uyğun; kök səhifədəki mətnlə eyni)
 // Demo rejim mətnləri index.html-də qalır.
 const CV_PRIVACY_NOTE =
-  "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Saytda silmə düyməsi yoxdur; ətraflı məlumat FAQ-dadır.";
+  "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Kabinetdə analizi, ona bağlı planı və analiz keşini silə bilərsən; ətraflı məlumat FAQ-dadır.";
 const CV_FILE_HINT = "Yalnız PDF, maksimum 5 MB. Analiz üçün serverə göndərilir — aşağıdakı məxfilik qeydinə bax.";
 const CV_PRIVACY_FAQ =
-  "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Saytda tarixçəni və ya hesabı silmə düyməsi yoxdur: tarixçə qeydi yalnız serverə göndərilən silmə sorğusu ilə silinir və onunla birlikdə yol xəritəsi də silinir, analiz keşindəki nüsxə isə silinmir. Beta sınağında uydurma məlumatla hazırlanmış CV istifadə et.";
+  "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Kabinetdə hər analizi və ona bağlı yol xəritəsini, tamamlanma qeydlərini və analiz keşini silə bilərsən. Hesabın və müstəqil mentor söhbətlərinin silinməsi bu əməliyyata daxil deyil; Gemini-dəki məlumatların silinməsinə zəmanət verilmir. Beta sınağında uydurma məlumatla hazırlanmış CV istifadə et.";
 
 // Başlıqda göstərmək üçün: ad boşdursa e-poçtun ilk hissəsi (yalnız göstərmək üçün, yadda saxlanmır)
 function userLabel(user) {
@@ -1251,6 +1251,10 @@ async function renderApiPlan(analysis) {
       byDay.get(period).push({ task, id: `${phase.key}-${index}` });
     });
 
+    if (!legacy) {
+      const [first, last] = phase.days.split("-").map(Number);
+      for (let d = first; d <= last; d++) if (!byDay.has(d)) byDay.set(d, []);
+    }
     [...byDay.keys()].sort((a, b) => a - b).forEach((dayNumber) => {
       const day = document.createElement("div");
       day.className = "plan-day";
@@ -1261,6 +1265,11 @@ async function renderApiPlan(analysis) {
 
       const list = document.createElement("ul");
       list.className = "plan-tasks";
+      if (!byDay.get(dayNumber).length) {
+        const rest = document.createElement("li");
+        rest.textContent = "Təkrar və istirahət günü — ayrıca tapşırıq yoxdur.";
+        list.appendChild(rest);
+      }
       byDay.get(dayNumber).forEach(({ task, id }) => {
         total += 1;
         if (checked.has(id)) done += 1;
@@ -1510,6 +1519,7 @@ async function runApiAnalysis(file, fieldId) {
     const form = new FormData();
     form.append("file", file);
     form.append("field_id", fieldId);
+    form.append("consent", "true");
     const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
 
     if (epoch !== accountEpoch) return;
@@ -1717,6 +1727,13 @@ function minPasswordLength() {
 function openAuth(tabId = "tab-login") {
   setMenu(false);
   googleNote.textContent = "";
+  [loginForm, registerForm].forEach((form) => {
+    form.querySelectorAll("input, select").forEach((input) => {
+      if (document.getElementById(input.id + "-error")) fieldError(input.id, "");
+    });
+  });
+  document.querySelector("#login-error").textContent = "";
+  document.querySelector("#register-error").textContent = "";
   document.querySelector("#login-notice").textContent = "";
   activateTab(document.getElementById(tabId), false);
   authModal.showModal();
@@ -1815,6 +1832,8 @@ function fieldError(id, message) {
 function renderUser() {
   const user = getCurrentUser();
 
+  const cvAuthHint = document.querySelector("#cv-auth-hint");
+  if (cvAuthHint) cvAuthHint.hidden = !apiMode || Boolean(user);
   loginBtn.hidden = Boolean(user);
   userMenu.hidden = !user;
   userDropdown.hidden = true;
@@ -2170,6 +2189,39 @@ function renderCabinet(user) {
     viewBtn.setAttribute("aria-label", `${formatDate(entry.date)} tarixli analizin nəticəsinə bax`);
     viewBtn.addEventListener("click", () => openAnalysisFromCabinet(entry));
     actionTd.appendChild(viewBtn);
+    if (apiMode) {
+      const remove = document.createElement("button");
+      remove.type = "button";
+      remove.className = "btn btn-ghost";
+      remove.textContent = "Sil";
+      remove.setAttribute("aria-label", `${entry.file}: analizi sil`);
+      remove.addEventListener("click", async () => {
+        if (!window.confirm("Analiz və ona bağlı yol xəritəsi silinsin? Bu əməliyyat geri qaytarılmır.")) return;
+        const epoch = accountEpoch;
+        remove.disabled = true;
+        viewBtn.disabled = true;
+        try {
+          await api("/api/history/" + encodeURIComponent(entry.id), { method: "DELETE" });
+          if (epoch !== accountEpoch) return;
+          historyRead = null;
+          apiHistory = apiHistory.filter((item) => item.id !== entry.id);
+          apiRoadmaps.delete(entry.id);
+          roadmapReads.delete(entry.id);
+          if (currentAnalysis?.id === entry.id) {
+            currentAnalysis = null;
+            result.hidden = true;
+          } else if (currentAnalysis) renderHistory(currentAnalysis.id);
+          renderCabinet(getCurrentUser());
+          showToast("Analiz silindi.", "success");
+        } catch (error) {
+          if (epoch === accountEpoch) showToast(error.message, "error");
+        } finally {
+          remove.disabled = false;
+          viewBtn.disabled = false;
+        }
+      });
+      actionTd.appendChild(remove);
+    }
     tr.appendChild(actionTd);
     body.appendChild(tr);
   });
