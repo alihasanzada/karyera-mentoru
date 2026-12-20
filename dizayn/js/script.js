@@ -2825,11 +2825,13 @@ document.querySelector("#to-top").addEventListener("click", () => {
     "120-dən çox ixtisas üzrə bacarıq xəritəsi",
     "7, 14 və ya 21 günlük fərdi plan",
   ];
+  // İfadə seçilmiş dildə (js/i18n.js) yazılır
+  const phrase = (i) => (window.kmT ? window.kmT(phrases[i]) : phrases[i]);
   // Bir taymer: hər 40 ms-də bir hərf silinir və ya yazılır, aralarda fasilə
   const TICK = 40;
   const PAUSE_TICKS = 70; // ~2.8 saniyə
   let index = 0;
-  let length = phrases[0].length;
+  let length = phrase(0).length;
   let deleting = true;
   let pause = 75; // ilk dəfə ~3 saniyə gözlə
 
@@ -2846,11 +2848,11 @@ document.querySelector("#to-top").addEventListener("click", () => {
       }
     } else {
       length++;
-      if (length >= phrases[index].length) {
+      if (length >= phrase(index).length) {
         deleting = true;
         pause = PAUSE_TICKS;
       }
     }
-    kicker.textContent = phrases[index].slice(0, length);
+    kicker.textContent = phrase(index).slice(0, length);
   }, TICK);
 })();
