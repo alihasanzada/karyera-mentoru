@@ -7,7 +7,8 @@ from app.db.database import Base
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    # These columns store UTC without a timezone on both databases.
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class AnalysisRecord(Base):

@@ -1,9 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
-from app.db.database import get_db
+from app.db.database import get_db, upsert
 from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord
 from app.deps import get_client_id
 from app.models.schemas import (
@@ -97,7 +96,7 @@ async def _generate_roadmap(db: Session, client_id: str, evaluation_id: int) -> 
     db.rollback()
     llm = await generate_roadmap_plan(evaluation)
 
-    # Lock the SQLite writer before checking for a plan made by a concurrent request.
+    # Lock the evaluation before checking for a plan made by a concurrent request.
     _lock_evaluation(db, client_id, evaluation_id)
     record = _find_record(db, client_id, evaluation_id)
     if record is not None and (plan := read_plan(record.llm_json)) is not None:
@@ -134,7 +133,9 @@ def set_completion(evaluation_id: int, task_id: str, payload: CompletionUpdate,
     if task_id not in task_ids:
         raise HTTPException(404, "Tapşırıq tapılmadı.")
     if payload.completed:
-        db.execute(insert(RoadmapCompletion).values(roadmap_id=record.id, task_id=task_id).on_conflict_do_nothing())
+        db.execute(upsert(db.get_bind(), RoadmapCompletion)
+                   .values(roadmap_id=record.id, task_id=task_id)
+                   .on_conflict_do_nothing())
     else:
         db.execute(delete(RoadmapCompletion).where(
             RoadmapCompletion.roadmap_id == record.id, RoadmapCompletion.task_id == task_id,

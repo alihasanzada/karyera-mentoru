@@ -37,6 +37,35 @@ Codes expire after 5 minutes, can be tried 5 times, and can be resent after 60 s
 
 [Google App Passwords](https://support.google.com/accounts/answer/185833)
 
+## Cloud beta on Render
+
+Create a Python Web Service from the deployment branch and leave the root directory
+blank. Use `pip install -r backend/requirements.txt` to build and
+`uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT --workers 1`
+to start. Set the health check to `/health` and open `/dizayn/` for the redesigned site.
+Use one worker for the beta's in-process request limits.
+
+Set these values in the Render Environment tab:
+
+| Variable | Value |
+| --- | --- |
+| `PYTHON_VERSION` | `3.12.10` |
+| `DATABASE_URL` | The cloud beta's pooled Neon Postgres URL, including its TLS options |
+| `AUTH_MODE` | `email-otp` |
+| `OTP_SECRET` | A new randomly generated secret of at least 32 bytes |
+| `EMAIL_PROVIDER` | `brevo` |
+| `BREVO_API_KEY` | The Brevo API key scoped to transactional email |
+| `BREVO_FROM_EMAIL` | The registered Brevo sender address |
+
+Generate a new OTP secret with `python -c "import secrets; print(secrets.token_urlsafe(48))"`
+in your own terminal. Enter the values directly in Render. Use a fresh cloud database
+and keep the local database and `.env` on your laptop. On first startup the app
+creates missing tables. Local development still defaults to SQLite and SMTP.
+
+The site and OTP can be checked independently of AI features. Set `GEMINI_API_KEY`
+only when you have an approved key for the cloud deployment. After deployment, test
+a synthetic account and OTP login, then redeploy and verify the account still works.
+
 ## Tests
 ```bash
 cd backend && pytest -q

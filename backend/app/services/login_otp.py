@@ -7,10 +7,10 @@ import secrets
 
 from fastapi import HTTPException
 from sqlalchemy import delete, select, update
-from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from app.config import settings
+from app.db.database import upsert
 from app.db.db_models import LoginChallenge, User
 from app.services.otp_email import EmailDeliveryError, send_login_code
 
@@ -88,7 +88,7 @@ def issue(db: Session, user: User, previous: LoginChallenge | None = None) -> st
             LoginChallenge.issued_at <= now - timedelta(seconds=RESEND_WAIT),
         ).values(**values)
     else:
-        statement = insert(LoginChallenge).values(user_id=user_id, **values).on_conflict_do_update(
+        statement = upsert(db.get_bind(), LoginChallenge).values(user_id=user_id, **values).on_conflict_do_update(
             index_elements=[LoginChallenge.user_id], set_=values,
             where=LoginChallenge.issued_at <= now - timedelta(seconds=RESEND_WAIT),
         )
@@ -100,7 +100,7 @@ def issue(db: Session, user: User, previous: LoginChallenge | None = None) -> st
         raise _rate_limited(last_issued or now, now)
     db.commit()
 
-    # Hold no SQLite writer lock during SMTP. A pending code cannot be verified.
+    # Release database locks before contacting the email provider.
     reservation = (
         LoginChallenge.user_id == user_id,
         LoginChallenge.token_hash == values["token_hash"],

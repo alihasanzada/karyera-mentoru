@@ -5,8 +5,8 @@ from sqlalchemy import func, insert, literal, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import ApplicationRecord
-from app.deps import get_client_id
+from app.db.db_models import ApplicationRecord, User
+from app.deps import current_user, get_client_id
 from app.models.schemas import (
     ApplicationCreate,
     ApplicationOut,
@@ -62,9 +62,13 @@ def list_applications(
 @router.post("", response_model=ApplicationOut, status_code=201)
 def create_application(
     payload: ApplicationCreate,
-    client_id: str = Depends(get_client_id),
+    user: User = Depends(current_user),
     db: Session = Depends(get_db),
 ):
+    client_id = f"user-{user.id}"
+    if db.get_bind().dialect.name == "postgresql":
+        # Concurrent inserts must count after acquiring the account's row lock.
+        db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
     count = (
         select(func.count())
         .select_from(ApplicationRecord)
@@ -75,7 +79,7 @@ def create_application(
     if data["applied_date"] is None:
         data["applied_date"] = datetime.now(timezone.utc).date()
 
-    # A single SQLite write evaluates the cap and inserts the row atomically.
+    # Keep the cap check and insert in one statement for SQLite's single writer.
     table = ApplicationRecord.__table__
     values = select(*(literal(value, table.c[key].type) for key, value in data.items()))
     statement = insert(ApplicationRecord).from_select(list(data), values.where(count < MAX_PER_CLIENT))

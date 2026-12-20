@@ -17,8 +17,10 @@ from app.services.request_limits import BetaRequestLimits
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.check_render_config()
     Base.metadata.create_all(bind=engine)
-    backfill_design_profiles(engine)
+    if engine.dialect.name == "sqlite":
+        backfill_design_profiles(engine)
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()
