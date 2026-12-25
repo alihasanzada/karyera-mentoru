@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 from auth_helpers import verify_login
 
 from app.db.database import Base, get_db
-from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord, UserProfile
+from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, UserProfile
 from app.main import app
 from app.models.schemas import EvaluationLLMOutput, MatchResponse, MentorReply, RoadmapLLMOutput
 from app.routers import cv, evaluate, mentor, roadmap
@@ -398,6 +398,47 @@ def test_delete_and_retention_remove_dependent_plans(api, evaluation, monkeypatc
         assert db.get(AnalysisRecord, keep_id) is None
         assert db.get(AnalysisRecord, newest_id) is not None
         assert [r.evaluation_id for r in db.scalars(select(RoadmapRecord))] == [other_id]
+
+
+def test_bulk_history_delete_is_atomic_and_only_removes_owned_evaluations(api, evaluation):
+    client, factory = api
+    endpoint = "/api/history/bulk-delete"
+    assert client.post(endpoint, json={"ids": [1]}).status_code == 401
+    owner = signup(client, "bulk-owner@example.com")
+    other = signup(client, "bulk-other@example.com")
+    with factory() as db:
+        first = history.save_record(db, "user-1", "evaluation", "first.pdf", evaluation, cache_key="a")
+        second = history.save_record(db, "user-1", "evaluation", "second.pdf", evaluation, cache_key="b")
+        untouched = history.save_record(db, "user-2", "evaluation", "other.pdf", evaluation, cache_key="c")
+        match = history.save_record(db, "user-1", "match", "match.pdf", evaluation)
+        for ownership, entry, key in (("user-1", first, "a"), ("user-1", second, "b"), ("user-2", untouched, "c")):
+            plan = RoadmapRecord(client_id=ownership, evaluation_id=entry, llm_json="{}")
+            db.add_all([plan, EvaluationCache(key=key, result_json="{}")])
+            db.flush()
+            db.add(RoadmapCompletion(roadmap_id=plan.id, task_id="task-0"))
+        db.commit()
+
+    for ids in ([], [0], [first, first], [str(first)], list(range(1, 52))):
+        assert client.post(endpoint, cookies=owner, json={"ids": ids}).status_code == 422
+    for invalid in (untouched, match, 9999):
+        assert client.post(endpoint, cookies=owner, json={"ids": [first, invalid]}).status_code == 404
+    assert client.post(endpoint, cookies=other, json={"ids": [first]}).status_code == 404
+    assert client.post(endpoint, cookies=owner, json={"ids": [first, second]},
+                       headers={"Origin": "https://elsewhere.test"}).status_code == 403
+    with factory() as db:
+        assert len(db.scalars(select(RoadmapRecord.id)).all()) == 3
+        assert len(db.scalars(select(RoadmapCompletion.task_id)).all()) == 3
+        assert db.scalars(select(EvaluationCache.key).order_by(EvaluationCache.key)).all() == ["a", "b", "c"]
+        assert db.get(AnalysisRecord, first) is not None
+
+    response = client.post(endpoint, cookies=owner, json={"ids": [second, first]})
+    assert response.status_code == 200 and response.json() == {"deleted": [second, first]}
+    with factory() as db:
+        assert set(db.scalars(select(AnalysisRecord.id))) == {untouched, match}
+        remaining = db.scalars(select(RoadmapRecord)).one()
+        assert remaining.evaluation_id == untouched
+        assert db.scalars(select(RoadmapCompletion.roadmap_id)).all() == [remaining.id]
+        assert db.scalars(select(EvaluationCache.key)).all() == ["c"]
 
 
 def test_history_projects_summaries_and_filters_before_limiting(api, evaluation):

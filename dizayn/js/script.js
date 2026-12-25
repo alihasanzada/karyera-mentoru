@@ -2010,6 +2010,10 @@ function clearAccountState() {
   accountEpoch++;
   apiHistory = [];
   historyControls.reset();
+  historySelected.clear();
+  if (historyDeleteModal.open) historyDeleteModal.close();
+  selectionControls.hidden = true;
+  updateHistorySelection();
   if (historyEditModal.open) historyEditModal.close();
   historyControls.hidden = true;
   historyField.replaceChildren(new Option("Bütün ixtisaslar", ""));
@@ -2204,6 +2208,83 @@ const historyEditFavorite = document.querySelector("#history-edit-favorite");
 const historyEditError = document.querySelector("#history-edit-error");
 const historyEditSubmit = historyEditForm.querySelector('button[type="submit"]');
 let historyEditing = null;
+const historySelected = new Set();
+const selectionControls = document.querySelector("#history-selection-controls");
+const selectionReview = document.querySelector("#history-selection-review");
+const selectionCount = document.querySelector("#history-selection-count");
+const historyDeleteModal = document.querySelector("#history-delete-modal");
+const historyDeleteList = document.querySelector("#history-delete-list");
+const historyDeleteConfirm = document.querySelector("#history-delete-confirm");
+const historyDeleteError = document.querySelector("#history-delete-error");
+let pendingHistoryDeletion = [];
+
+function updateHistorySelection() {
+  selectionReview.disabled = !historySelected.size;
+  selectionCount.textContent = historySelected.size;
+}
+
+selectionReview.addEventListener("click", () => {
+  if (!apiUser || historyDeleteModal.open) return;
+  const selected = historyForCurrentUser().filter(entry => historySelected.has(entry.id));
+  if (!selected.length) return;
+  pendingHistoryDeletion = selected.map(entry => entry.id);
+  historyDeleteList.replaceChildren(...selected.map(entry => {
+    const row = document.createElement("li");
+    row.textContent = entry.title ? `${entry.title} · ${entry.file}` : entry.file;
+    return row;
+  }));
+  historyDeleteError.textContent = "";
+  historyDeleteModal.showModal();
+});
+
+historyDeleteModal.addEventListener("cancel", event => {
+  if (historyDeleteConfirm.disabled) event.preventDefault();
+});
+document.querySelector("#history-delete-close").addEventListener("click", () => {
+  if (!historyDeleteConfirm.disabled) historyDeleteModal.close();
+});
+historyDeleteModal.addEventListener("close", () => {
+  if (historyDeleteModal.open) return;
+  pendingHistoryDeletion = [];
+  historyDeleteList.replaceChildren();
+  historyDeleteConfirm.disabled = false;
+});
+historyDeleteConfirm.addEventListener("click", async () => {
+  if (!apiUser || !pendingHistoryDeletion.length || historyDeleteConfirm.disabled) return;
+  const epoch = accountEpoch;
+  historyDeleteConfirm.disabled = true;
+  historyDeleteError.textContent = "";
+  try {
+    const response = await sendJson("/api/history/bulk-delete", {
+      ids: pendingHistoryDeletion.map(Number),
+    });
+    if (epoch !== accountEpoch) return;
+    historyDeleteModal.close();
+    applyHistoryDeletion(response.deleted.map(String));
+    (historyControls.hidden ? document.querySelector("#cabinet-empty a") : historySearch).focus();
+    showToast("Seçilən analizlər silindi.", "success");
+  } catch (error) {
+    if (epoch === accountEpoch) historyDeleteError.textContent = error.message;
+  } finally {
+    if (epoch === accountEpoch) historyDeleteConfirm.disabled = false;
+  }
+});
+
+function applyHistoryDeletion(ids) {
+  const removed = new Set(ids);
+  historyRead = null;
+  apiHistory = apiHistory.filter(item => !removed.has(item.id));
+  for (const id of removed) {
+    historySelected.delete(id);
+    apiRoadmaps.delete(id);
+    roadmapReads.delete(id);
+  }
+  if (currentAnalysis && removed.has(currentAnalysis.id)) {
+    currentAnalysis = null;
+    result.hidden = true;
+  } else if (currentAnalysis) renderHistory(currentAnalysis.id);
+  renderCabinet(getCurrentUser());
+}
 
 function openHistoryEditor(entry) {
   if (!apiUser || historyEditModal.open) return;
@@ -2298,6 +2379,12 @@ function renderCabinetHistory(entries) {
   });
   const body = document.querySelector("#cabinet-history");
   body.replaceChildren();
+  const visibleIds = new Set(visible.map(entry => entry.id));
+  for (const id of historySelected) {
+    if (!visibleIds.has(id)) historySelected.delete(id);
+  }
+  selectionControls.hidden = !apiUser || !visible.length;
+  updateHistorySelection();
   historyControls.hidden = !entries.length;
   document.querySelector("#cabinet-table-wrap").hidden = !visible.length;
   document.querySelector("#cabinet-empty").hidden = Boolean(entries.length);
@@ -2335,6 +2422,19 @@ function renderCabinetHistory(entries) {
     viewBtn.addEventListener("click", () => openAnalysisFromCabinet(entry));
     actionTd.appendChild(viewBtn);
     if (apiMode) {
+      const pick = document.createElement("label");
+      pick.className = "field-hint";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = historySelected.has(entry.id);
+      checkbox.setAttribute("aria-label", `${entry.title || entry.file}: seç`);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) historySelected.add(entry.id);
+        else historySelected.delete(entry.id);
+        updateHistorySelection();
+      });
+      pick.append(checkbox, " Seç");
+      actionTd.appendChild(pick);
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn btn-ghost";
@@ -2354,15 +2454,7 @@ function renderCabinetHistory(entries) {
         try {
           await api("/api/history/" + encodeURIComponent(entry.id), { method: "DELETE" });
           if (epoch !== accountEpoch) return;
-          historyRead = null;
-          apiHistory = apiHistory.filter((item) => item.id !== entry.id);
-          apiRoadmaps.delete(entry.id);
-          roadmapReads.delete(entry.id);
-          if (currentAnalysis?.id === entry.id) {
-            currentAnalysis = null;
-            result.hidden = true;
-          } else if (currentAnalysis) renderHistory(currentAnalysis.id);
-          renderCabinet(getCurrentUser());
+          applyHistoryDeletion([entry.id]);
           showToast("Analiz silindi.", "success");
         } catch (error) {
           if (epoch === accountEpoch) showToast(error.message, "error");

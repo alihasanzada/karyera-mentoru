@@ -1,8 +1,9 @@
 import json
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select, update
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session, load_only
 
 from app.db.database import get_db
@@ -12,6 +13,14 @@ from app.models.schemas import HistoryDetail, HistoryItem, HistoryUpdate
 from app.services.history import MAX_PER_CLIENT, delete_analysis_cache, delete_roadmaps
 
 router = APIRouter(prefix="/api/history", tags=["History"])
+
+
+class HistorySelection(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]] = Field(
+        min_length=1, max_length=MAX_PER_CLIENT,
+    )
 
 
 def _item(r: AnalysisRecord) -> dict:
@@ -78,11 +87,37 @@ def update_history(record_id: int, data: HistoryUpdate, client_id: str = Depends
     return result
 
 
+def _delete_owned(db: Session, client_id: str, ids: list[int], *, evaluations_only: bool = False) -> None:
+    conditions = [AnalysisRecord.client_id == client_id, AnalysisRecord.id.in_(ids)]
+    missing_message = "Nəticə tapılmadı."
+    if evaluations_only:
+        conditions.append(AnalysisRecord.kind == "evaluation")
+        missing_message = "Seçilən analizlərdən biri tapılmadı."
+    # Lock in the same order as roadmap operations on PostgreSQL.
+    owned = db.scalars(select(AnalysisRecord.id).where(*conditions)
+                       .order_by(AnalysisRecord.id).with_for_update()).all()
+    if len(owned) != len(ids):
+        raise HTTPException(404, missing_message)
+
+    delete_roadmaps(db, client_id, ids)
+    delete_analysis_cache(db, client_id, ids)
+    removed = db.scalars(delete(AnalysisRecord).where(*conditions).returning(AnalysisRecord.id)).all()
+    if len(removed) != len(ids):
+        db.rollback()
+        raise HTTPException(404, missing_message)
+    db.commit()
+
+
+@router.post("/bulk-delete")
+def delete_history_selection(data: HistorySelection, client_id: str = Depends(get_client_id),
+                             db: Session = Depends(get_db)):
+    if len(set(data.ids)) != len(data.ids):
+        raise HTTPException(422, "Hər analizi yalnız bir dəfə seç.")
+    _delete_owned(db, client_id, data.ids, evaluations_only=True)
+    return {"deleted": data.ids}
+
+
 @router.delete("/{record_id}")
 def delete_history(record_id: int, client_id: str = Depends(get_client_id), db: Session = Depends(get_db)):
-    r = _get_own(db, client_id, record_id)
-    delete_roadmaps(db, client_id, [record_id])
-    delete_analysis_cache(db, client_id, [record_id])
-    db.delete(r)
-    db.commit()
+    _delete_owned(db, client_id, [record_id])
     return {"deleted": record_id}

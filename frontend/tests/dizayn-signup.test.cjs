@@ -296,6 +296,25 @@ test("CV history combines file, specialty and date filters without reordering sa
   assert.equal(results, "3|3,1|1,2,3|3,2,1|1,2,3||3||3,2,1");
 });
 
+test("CV history clears selections hidden by the filters and resets on sign-out", async () => {
+  const {node, context} = await setup(backend(null, []));
+  const count = vm.runInContext(`(() => {
+    historySelected.add("42");
+    historySelected.add("43");
+    historySearch.value = "visible";
+    renderCabinetHistory([
+      {id:"42", file:"visible.pdf", api:true, date:"2026-04-17T12:00:00Z", total:82},
+      {id:"43", file:"hidden.pdf", api:true, date:"2026-04-17T12:00:00Z", total:90},
+    ]);
+    return [...historySelected].join(",");
+  })()`, context);
+  assert.equal(count, "42");
+  assert.equal(node("history-selection-review").disabled, false);
+  vm.runInContext("clearAccountState()", context);
+  assert.equal(vm.runInContext("historySelected.size", context), 0);
+  assert.equal(node("history-selection-review").disabled, true);
+});
+
 test("history and roadmap reads coalesce, and old account data is discarded", async () => {
   const calls = [];
   const pending = new Map();
