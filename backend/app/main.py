@@ -11,7 +11,7 @@ from app.db.database import Base, engine
 from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
+from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
 from app.services.request_limits import BetaRequestLimits
@@ -68,6 +68,7 @@ async def apply_http_policies(request, call_next):
 
 
 app.include_router(auth.router)
+app.include_router(account.router)
 app.include_router(cv.router)
 app.include_router(match.router)
 app.include_router(history.router)

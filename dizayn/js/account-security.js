@@ -112,6 +112,28 @@
 
   byId("forgot-password").onclick = () => { if (!passwordPending) openSecurity("request"); };
   byId("account-security").onclick = () => openSecurity("change");
+  byId("account-export").onclick = async event => {
+    const button = event.currentTarget;
+    const epoch = accountEpoch;
+    if (!getCurrentUser() || button.disabled) return;
+    button.disabled = true;
+    try {
+      const data = await api("/api/account/export");
+      if (epoch !== accountEpoch) return;
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], {type: "application/json"}));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "karyera-mentoru-data.json";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch (err) {
+      if (epoch === accountEpoch) showToast(err.message, "error");
+    } finally {
+      button.disabled = false;
+    }
+  };
   byId("clear-mentor-history").onclick = async event => {
     if (chatBusy) return showToast("Mentorun cavabını gözlə.", "error");
     if (!confirm("Bütün AI Mentor yazışmaları silinsin? Bu əməliyyatı geri qaytarmaq olmur.")) return;
