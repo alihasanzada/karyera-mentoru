@@ -126,11 +126,24 @@ def _create_user(db: Session, email: str, password_hash: str) -> User:
     return user
 
 
+def _device_kind(user_agent: str) -> str | None:
+    agent = user_agent[:512].lower()
+    if "ipad" in agent or "tablet" in agent or ("android" in agent and "mobile" not in agent):
+        return "tablet"
+    if any(marker in agent for marker in ("mobile", "iphone", "android")):
+        return "mobile"
+    if any(marker in agent for marker in ("windows", "macintosh", "x11")):
+        return "desktop"
+    return None
+
+
 def _login(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
     token = (VERIFIED_SESSION_PREFIX if otp_verified else "") + secrets.token_urlsafe(32)
     account = _public(user, load_profile(db, user.id))
-    expires_at = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=SESSION_DAYS)
-    db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id, expires_at=expires_at))
+    started_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    expires_at = started_at + timedelta(days=SESSION_DAYS)
+    db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id, expires_at=expires_at,
+                        started_at=started_at, device_kind=_device_kind(request.headers.get("user-agent", ""))))
     db.commit()
     response.set_cookie("session", token, max_age=SESSION_DAYS * 86400,
                         httponly=True, secure=settings.render or request.url.scheme == "https",

@@ -10,6 +10,7 @@ from app.db import db_models  # noqa: F401  (registers ORM tables on Base.metada
 from app.db.database import Base, engine
 from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
+from app.db.session_migration import add_session_metadata
 from app.models.schemas import EvaluationResponse, RoadmapResponse
 from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
 from app.services.ai_analyzer import AIAnalysisError
@@ -23,6 +24,7 @@ async def lifespan(app: FastAPI):
     if engine.dialect.name == "sqlite":
         backfill_design_profiles(engine)
     backfill_analysis_privacy(engine)
+    add_session_metadata(engine)
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()

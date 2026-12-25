@@ -1,19 +1,62 @@
 import json
+from datetime import datetime, timezone
+from hashlib import sha256
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, MentorMessage, RoadmapCompletion, RoadmapRecord, User
-from app.deps import current_user
+from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, RoadmapCompletion, RoadmapRecord, User
+from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.history import _item as analysis_metadata
 from app.routers.profile import load_profile
 
 router = APIRouter(prefix="/api/account", tags=["Account"])
+
+
+def _active_sessions(db: Session, user_id: int):
+    return db.scalars(select(LoginSession).where(
+        LoginSession.user_id == user_id,
+        LoginSession.expires_at > datetime.now(timezone.utc).replace(tzinfo=None),
+    ).order_by(LoginSession.expires_at.desc(), LoginSession.token_hash))
+
+
+def _session_id(row: LoginSession) -> str:
+    # A public reference to the row cannot be used in place of the login cookie.
+    return sha256(("session-list:" + row.token_hash).encode()).hexdigest()
+
+
+@router.get("/sessions")
+def list_sessions(response: Response, login: LoginSession = Depends(current_session),
+                  user: User = Depends(current_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return [{
+        "id": _session_id(row),
+        "is_current": row.token_hash == login.token_hash,
+        "started_at": row.started_at.isoformat() + "Z" if row.started_at else None,
+        "expires_at": row.expires_at.isoformat() + "Z",
+        "device_kind": row.device_kind,
+    } for row in _active_sessions(db, user.id)]
+
+
+@router.delete("/sessions/{session_id}")
+def revoke_session(session_id: str, response: Response, login: LoginSession = Depends(current_session),
+                   user: User = Depends(current_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    if session_id == _session_id(login):
+        raise HTTPException(409, "Bu sessiyanı bitirmək üçün hesabdan çıx.")
+    target = next((row for row in _active_sessions(db, user.id) if _session_id(row) == session_id), None)
+    if target is None:
+        raise HTTPException(404, "Sessiya tapılmadı.")
+    db.execute(delete(LoginSession).where(
+        LoginSession.user_id == user.id, LoginSession.token_hash == target.token_hash,
+    ))
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/export")

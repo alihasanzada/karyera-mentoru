@@ -1,3 +1,5 @@
+import re
+
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -26,5 +28,9 @@ def test_redesigned_homepage_revalidates_and_loads_the_consent_aware_script():
             assert page.status_code == 200
             assert page.headers["cache-control"] == "no-cache"
             assert client.get(path, headers={"If-None-Match": page.headers["etag"]}).status_code == 304
-            assert 'src="js/script.js?v=cv-consent-1"' in page.text
-        assert client.get("/dizayn/js/script.js?v=cv-consent-1").status_code == 200
+            script = re.search(r'src="(js/script\.js\?v=[\w-]+)"', page.text)
+            assert script is not None
+            asset = client.get("/dizayn/" + script.group(1))
+            assert asset.status_code == 200
+            assert 'form.append("consent", "true")' in asset.text
+            assert 'querySelector("#cv-consent").checked' in asset.text

@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/style.css?v=sessions-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -216,6 +216,7 @@
             <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
             <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (temporary)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="account-sessions">Aktiv sessiyalar (temporary)</button>
           </article>
         </div>
       </div>
@@ -887,6 +888,15 @@
     </form>
   </dialog>
 
+  <dialog class="modal applications-modal" id="sessions-modal" aria-labelledby="sessions-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="sessions-title">Aktiv sessiyalar (temporary)</h2>
+      <button type="button" class="modal-close" id="sessions-close" aria-label="Bağla">×</button>
+    </div>
+    <p id="sessions-status" class="form-note" role="status"></p>
+    <ul id="sessions-list" class="account-sessions-list"></ul>
+  </dialog>
+
   <dialog class="modal" id="auth-modal" aria-labelledby="auth-title">
     <div class="modal-head">
       <h2 class="modal-title" id="auth-title">
@@ -1098,11 +1108,12 @@
   <script src="js/specialty-search.js"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=cv-consent-1"></script>
+  <script src="js/script.js?v=sessions-1"></script>
   <script src="js/account-security.js?v=export-1"></script>
+  <script src="js/account-sessions.js"></script>
   <script src="js/applications.js?v=edit-1"></script>
   <script src="js/yenilikler.js"></script>
-  <script src="js/i18n-data.js"></script>
+  <script src="js/i18n-data.js?v=sessions-1"></script>
   <script src="js/i18n.js"></script>
 </body>
 </html>

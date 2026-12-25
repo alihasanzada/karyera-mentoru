@@ -4008,21 +4008,24 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
   margin-bottom: 1rem;
 }
 
-#applications-list {
+#applications-list,
+.account-sessions-list {
   display: grid;
   gap: .6rem;
   padding: 0;
   list-style: none;
 }
 
-#applications-list > li {
+#applications-list > li,
+.account-sessions-list > li {
   display: grid;
   gap: .4rem;
   padding: .8rem;
   overflow-wrap: anywhere;
 }
 
-#applications-list p {
+#applications-list p,
+.account-sessions-list p {
   margin: 0;
   white-space: pre-wrap;
 }

@@ -2002,6 +2002,8 @@ document.addEventListener("click", (event) => {
 function clearAccountState() {
   const applications = document.querySelector("#applications-modal");
   if (applications.open) applications.close();
+  const sessions = document.querySelector("#sessions-modal");
+  if (sessions?.open) sessions.close();
   apiUser = null;
   accountEpoch++;
   apiHistory = [];
