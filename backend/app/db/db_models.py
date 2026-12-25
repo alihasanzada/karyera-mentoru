@@ -19,6 +19,8 @@ class AnalysisRecord(Base):
     kind: Mapped[str] = mapped_column(String(16))
     field_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     filename: Mapped[str] = mapped_column(String(255))
+    title: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    favorite: Mapped[bool | None] = mapped_column(nullable=True)
     score: Mapped[int | None] = mapped_column(nullable=True)
     cache_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
     consent_version: Mapped[str | None] = mapped_column(String(32), nullable=True)

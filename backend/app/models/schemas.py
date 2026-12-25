@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
 
 
 class UploadResponse(BaseModel):
@@ -79,12 +79,21 @@ class HistoryItem(BaseModel):
     kind: Literal["match", "cv", "evaluation"]
     field_id: str | None = None
     filename: str
+    title: str | None = None
+    favorite: bool = False
     score: int | None = None
     created_at: str
 
 
 class HistoryDetail(HistoryItem):
     result: dict
+
+
+class HistoryUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)] | None = None
+    favorite: StrictBool = False
 
 
 class ScoreCategory(BaseModel):

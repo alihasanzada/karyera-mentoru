@@ -280,7 +280,7 @@ test("CV history combines file, specialty and date filters without reordering sa
   const {context} = await setup(backend(null, []));
   const results = vm.runInContext(`(() => {
     const entries = [
-      {id:"3", file:"İnkişaf.pdf", major:"finance", majorName:"Maliyyə", date:"2026-04-17T12:00:00Z", total:82},
+      {id:"3", file:"İnkişaf.pdf", title:"Yekun layihə", favorite:true, major:"finance", majorName:"Maliyyə", date:"2026-04-17T12:00:00Z", total:82},
       {id:"2", file:"Portfolio.pdf", major:"data", majorName:"Data analitika", date:"2026-04-10T12:00:00Z", total:94},
       {id:"1", file:"İnkişaf-arxiv.pdf", major:"finance", majorName:"Maliyyə", date:"2026-01-15T12:00:00Z", total:98},
     ];
@@ -290,9 +290,10 @@ test("CV history combines file, specialty and date filters without reordering sa
     }, now).map(entry => entry.id).join(",");
     return [ids({query:"inkişaf", major:"finance", days:30}), ids({query:"maliyyə"}),
       ids({sort:"highest"}), ids({sort:"lowest"}), ids({sort:"oldest"}),
-      ids({query:"portfolio", major:"finance"}), entries.map(entry => entry.id).join(",")].join("|");
+      ids({query:"portfolio", major:"finance"}), ids({query:"YEKUN", favorites:true}),
+      ids({query:"portfolio", favorites:true}), entries.map(entry => entry.id).join(",")].join("|");
   })()`, context);
-  assert.equal(results, "3|3,1|1,2,3|3,2,1|1,2,3||3,2,1");
+  assert.equal(results, "3|3,1|1,2,3|3,2,1|1,2,3||3||3,2,1");
 });
 
 test("history and roadmap reads coalesce, and old account data is discarded", async () => {

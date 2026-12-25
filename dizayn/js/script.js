@@ -383,6 +383,8 @@ function loadApiHistory() {
       id: String(item.id),
       date: item.created_at,
       file: item.filename,
+      title: item.title,
+      favorite: item.favorite,
       major: item.field_id,
       majorName: fieldName(item.field_id),
       total: item.score ?? 0,
@@ -2008,6 +2010,7 @@ function clearAccountState() {
   accountEpoch++;
   apiHistory = [];
   historyControls.reset();
+  if (historyEditModal.open) historyEditModal.close();
   historyControls.hidden = true;
   historyField.replaceChildren(new Option("Bütün ixtisaslar", ""));
   document.querySelector("#cabinet-history").replaceChildren();
@@ -2193,6 +2196,63 @@ const historySearch = document.querySelector("#cabinet-history-search");
 const historyField = document.querySelector("#cabinet-history-field");
 const historyPeriod = document.querySelector("#cabinet-history-period");
 const historySort = document.querySelector("#cabinet-history-sort");
+const historyFavorites = document.querySelector("#cabinet-history-favorites");
+const historyEditModal = document.querySelector("#history-edit-modal");
+const historyEditForm = document.querySelector("#history-edit-form");
+const historyEditName = document.querySelector("#history-edit-name");
+const historyEditFavorite = document.querySelector("#history-edit-favorite");
+const historyEditError = document.querySelector("#history-edit-error");
+const historyEditSubmit = historyEditForm.querySelector('button[type="submit"]');
+let historyEditing = null;
+
+function openHistoryEditor(entry) {
+  if (!apiUser || historyEditModal.open) return;
+  historyEditing = entry.id;
+  historyEditName.value = entry.title || "";
+  historyEditFavorite.checked = Boolean(entry.favorite);
+  historyEditError.textContent = "";
+  historyEditModal.showModal();
+  historyEditName.focus();
+}
+
+historyEditModal.addEventListener("cancel", (event) => {
+  if (historyEditSubmit.disabled) event.preventDefault();
+});
+document.querySelector("#history-edit-close").addEventListener("click", () => {
+  if (!historyEditSubmit.disabled) historyEditModal.close();
+});
+historyEditModal.addEventListener("close", () => {
+  if (historyEditModal.open) return;
+  historyEditing = null;
+  historyEditForm.reset();
+  historyEditSubmit.disabled = false;
+});
+historyEditForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!historyEditing || !apiUser || historyEditSubmit.disabled) return;
+  const id = historyEditing;
+  const epoch = accountEpoch;
+  historyEditSubmit.disabled = true;
+  historyEditError.textContent = "";
+  try {
+    const saved = await sendJson("/api/history/" + encodeURIComponent(id), {
+      title: historyEditName.value.trim() || null, favorite: historyEditFavorite.checked,
+    }, "PATCH");
+    if (epoch !== accountEpoch) return;
+    historyRead = null;
+    apiHistory = apiHistory.map(entry => entry.id === id ? {
+      ...entry, title: saved.title, favorite: saved.favorite,
+    } : entry);
+    historyEditModal.close();
+    renderCabinetHistory(historyForCurrentUser());
+    historySearch.focus();
+    showToast("Analiz məlumatları yeniləndi.", "success");
+  } catch (error) {
+    if (epoch === accountEpoch) historyEditError.textContent = error.message;
+  } finally {
+    if (epoch === accountEpoch) historyEditSubmit.disabled = false;
+  }
+});
 
 function syncHistoryFields(entries) {
   const selected = historyField.value;
@@ -2206,7 +2266,7 @@ function syncHistoryFields(entries) {
   historyField.value = unique.has(selected) ? selected : "";
 }
 
-function selectCabinetEntries(entries, {query, major, days, sort}, now = new Date()) {
+function selectCabinetEntries(entries, {query, major, days, sort, favorites}, now = new Date()) {
   const normalize = (value) => value.normalize("NFC").toLocaleLowerCase("az");
   const search = normalize(query.trim());
   const earliest = new Date(now);
@@ -2215,12 +2275,13 @@ function selectCabinetEntries(entries, {query, major, days, sort}, now = new Dat
     earliest.setDate(earliest.getDate() - days + 1);
   }
   const matches = entries.filter((entry) => {
+    if (favorites && !entry.favorite) return false;
     if (major && entry.major !== major) return false;
     if (days) {
       const date = new Date(entry.date);
       if (!(date >= earliest && date <= now)) return false;
     }
-    return !search || [entry.file, entry.majorName || entry.major].some(
+    return !search || [entry.title, entry.file, entry.majorName || entry.major].some(
       (value) => typeof value === "string" && normalize(value).includes(search));
   });
   const newestFirst = (a, b) => Date.parse(b.date) - Date.parse(a.date);
@@ -2233,6 +2294,7 @@ function selectCabinetEntries(entries, {query, major, days, sort}, now = new Dat
 function renderCabinetHistory(entries) {
   const visible = selectCabinetEntries(entries, {
     query: historySearch.value, major: historyField.value, days: Number(historyPeriod.value), sort: historySort.value,
+    favorites: historyFavorites.checked,
   });
   const body = document.querySelector("#cabinet-history");
   body.replaceChildren();
@@ -2245,9 +2307,23 @@ function renderCabinetHistory(entries) {
     const tr = document.createElement("tr");
     const stats = planStats(entry);
     const planText = stats.percent === null ? "—" : `${stats.percent}%`;
-    [formatDate(entry.date), entry.file, entry.majorName || entry.major, `${entry.total}/100`, planText].forEach((value) => {
+    [formatDate(entry.date), entry.title || entry.file, entry.majorName || entry.major, `${entry.total}/100`, planText].forEach((value, index) => {
       const td = document.createElement("td");
       td.textContent = value;
+      if (index === 1 && (entry.title || entry.favorite)) {
+        if (entry.title && entry.title !== entry.file) {
+          const filename = document.createElement("p");
+          filename.className = "field-hint";
+          filename.textContent = entry.file;
+          td.append(filename);
+        }
+        if (entry.favorite) {
+          const favorite = document.createElement("p");
+          favorite.className = "field-hint";
+          favorite.textContent = "Sevimli";
+          td.append(favorite);
+        }
+      }
       tr.appendChild(td);
     });
     const actionTd = document.createElement("td");
@@ -2259,6 +2335,12 @@ function renderCabinetHistory(entries) {
     viewBtn.addEventListener("click", () => openAnalysisFromCabinet(entry));
     actionTd.appendChild(viewBtn);
     if (apiMode) {
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn btn-ghost";
+      edit.textContent = "Redaktə et (temporary)";
+      edit.addEventListener("click", () => openHistoryEditor(entry));
+      actionTd.appendChild(edit);
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn btn-ghost";
@@ -2297,7 +2379,7 @@ function renderCabinetHistory(entries) {
 }
 
 historySearch.addEventListener("input", () => renderCabinetHistory(historyForCurrentUser()));
-for (const filter of [historyField, historyPeriod, historySort]) {
+for (const filter of [historyField, historyPeriod, historySort, historyFavorites]) {
   filter.addEventListener("change", () => renderCabinetHistory(historyForCurrentUser()));
 }
 historyControls.addEventListener("submit", (event) => event.preventDefault());

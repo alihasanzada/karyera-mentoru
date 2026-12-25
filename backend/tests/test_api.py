@@ -433,6 +433,35 @@ def test_history_projects_summaries_and_filters_before_limiting(api, evaluation)
     assert client.get(f"/api/history/{own_id}", cookies=first).json()["result"] == evaluation.model_dump()
 
 
+def test_edit_saved_analysis_metadata_without_mutating_result_or_filename(api, evaluation):
+    client, factory = api
+    unauthenticated = client.patch("/api/history/1", json={"favorite": True})
+    assert unauthenticated.status_code == 401
+    owner = signup(client, "metadata-owner@example.com")
+    other = signup(client, "metadata-other@example.com")
+    with factory() as db:
+        record_id = history.save_record(db, "user-1", "evaluation", "original.pdf", evaluation)
+        match_id = history.save_record(db, "user-1", "match", "match.pdf", evaluation)
+    path = f"/api/history/{record_id}"
+    assert client.patch(path, cookies=other, json={"title": "Other"}).status_code == 404
+    assert client.patch(f"/api/history/{match_id}", cookies=owner, json={"favorite": True}).status_code == 404
+    for value in ({"title": "x" * 101}, {"title": "  "}, {"favorite": None}, {"favorite": "true"},
+                  {"filename": "changed.pdf"}, {}):
+        assert client.patch(path, cookies=owner, json=value).status_code == 422
+
+    changed = client.patch(path, cookies=owner, json={"title": "  İnkişaf planı  ", "favorite": True})
+    assert changed.status_code == 200
+    assert changed.json()["title"] == "İnkişaf planı" and changed.json()["favorite"] is True
+    listed = client.get("/api/history?kind=evaluation", cookies=owner).json()
+    assert listed == [changed.json()]
+    unchanged = client.get(path, cookies=owner).json()
+    assert unchanged["filename"] == "original.pdf"
+    assert unchanged["result"] == evaluation.model_dump()
+    assert client.patch(path, cookies=owner, json={"title": None}).json()["favorite"] is True
+    final = client.patch(path, cookies=owner, json={"favorite": False}).json()
+    assert final["title"] is None and final["favorite"] is False
+
+
 def test_signup_rules_match_the_site(api):
     client, _ = api
     base = {"email": "rules@example.com", "first_name": "Tahir", "last_name": "Məmmədov", "specialty_id": "cybersecurity", "consent": True}
