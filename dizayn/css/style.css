@@ -2482,6 +2482,18 @@ body:has(.modal[open]) {
   min-width: 600px;
 }
 
+.cabinet-history-controls {
+  margin-bottom: 1rem;
+}
+
+.cabinet-history-controls > label {
+  min-width: 0;
+}
+
+.cabinet-history-controls > .field-hint {
+  grid-column: 1 / -1;
+}
+
 .cabinet-table td:nth-child(4) {
   font-weight: 800;
 }

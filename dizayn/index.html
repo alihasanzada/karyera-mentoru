@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=sessions-1">
+  <link rel="stylesheet" href="css/style.css?v=history-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -149,6 +149,31 @@
           <!-- Analiz tarixçəsi -->
           <article class="card cabinet-card">
             <h3>Analiz tarixçəsi</h3>
+            <form class="field-row cabinet-history-controls" id="cabinet-history-controls" aria-label="Tarixçə filtrləri (temporary)" hidden>
+              <p class="field-hint">Tarixçə filtrləri (temporary)</p>
+              <label>Fayl və ya ixtisas axtar
+                <input class="input" id="cabinet-history-search" type="search" maxlength="255">
+              </label>
+              <label>İxtisasa görə filtr
+                <select class="input" id="cabinet-history-field"><option value="">Bütün ixtisaslar</option></select>
+              </label>
+              <label>Tarix aralığı
+                <select class="input" id="cabinet-history-period">
+                  <option value="">Bütün tarixlər</option>
+                  <option value="30">Son 30 gün</option>
+                  <option value="90">Son 90 gün</option>
+                </select>
+              </label>
+              <label>Analizləri sırala
+                <select class="input" id="cabinet-history-sort">
+                  <option value="newest">Ən yeni tarix</option>
+                  <option value="oldest">Ən köhnə tarix</option>
+                  <option value="highest">Ən yüksək bal</option>
+                  <option value="lowest">Ən aşağı bal</option>
+                </select>
+              </label>
+            </form>
+            <p class="field-hint" id="cabinet-history-no-match" role="status" hidden>Uyğun analiz tapılmadı.</p>
             <div class="table-wrap" id="cabinet-table-wrap" tabindex="0" role="region" aria-label="CV analiz tarixçəsi">
               <table class="history-table cabinet-table">
                 <thead>
@@ -1108,12 +1133,12 @@
   <script src="js/specialty-search.js"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=sessions-1"></script>
+  <script src="js/script.js?v=history-1"></script>
   <script src="js/account-security.js?v=export-1"></script>
   <script src="js/account-sessions.js"></script>
   <script src="js/applications.js?v=edit-1"></script>
   <script src="js/yenilikler.js"></script>
-  <script src="js/i18n-data.js?v=sessions-1"></script>
+  <script src="js/i18n-data.js?v=history-1"></script>
   <script src="js/i18n.js"></script>
 </body>
 </html>

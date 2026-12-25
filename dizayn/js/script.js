@@ -2007,6 +2007,11 @@ function clearAccountState() {
   apiUser = null;
   accountEpoch++;
   apiHistory = [];
+  historyControls.reset();
+  historyControls.hidden = true;
+  historyField.replaceChildren(new Option("Bütün ixtisaslar", ""));
+  document.querySelector("#cabinet-history").replaceChildren();
+  document.querySelector("#cabinet-history-no-match").hidden = true;
   historyRead = null;
   apiRoadmaps.clear();
   roadmapReads.clear();
@@ -2168,13 +2173,75 @@ function renderCabinet(user) {
       ? "Plan hələ yaradılmayıb — nəticənin 3-cü tabında yarat"
       : `${plan.days} günlük plan · ${plan.done} / ${plan.total} tapşırıq`;
 
-  // Tarixçə cədvəli
-  const body = document.querySelector("#cabinet-history");
-  body.innerHTML = "";
-  document.querySelector("#cabinet-table-wrap").hidden = !entries.length;
-  document.querySelector("#cabinet-empty").hidden = Boolean(entries.length);
+  syncHistoryFields(entries);
+  renderCabinetHistory(entries);
 
-  entries.forEach((entry) => {
+  if (profileOwner === user.id && apiMode) return;
+  profileOwner = user.id;
+  document.querySelector("#profile-education").value = user.education || "";
+  document.querySelector("#profile-interests").value = user.interests || "";
+  document.querySelector("#profile-skills").value = (user.skills || []).join(", ");
+  document.querySelector("#profile-name").value = user.name;
+  document.querySelector("#profile-surname").value = user.surname;
+  document.querySelector("#profile-email").value = user.email;
+  profileMajor.value = user.major;
+  ["profile-name", "profile-surname", "profile-major"].forEach((id) => fieldError(id, ""));
+}
+
+const historyControls = document.querySelector("#cabinet-history-controls");
+const historySearch = document.querySelector("#cabinet-history-search");
+const historyField = document.querySelector("#cabinet-history-field");
+const historyPeriod = document.querySelector("#cabinet-history-period");
+const historySort = document.querySelector("#cabinet-history-sort");
+
+function syncHistoryFields(entries) {
+  const selected = historyField.value;
+  const unique = new Map();
+  for (const entry of entries) {
+    if (entry.major) unique.set(entry.major, entry.majorName || entry.major);
+  }
+  const fields = [...unique].sort((a, b) => a[1].localeCompare(b[1], "az"));
+  historyField.replaceChildren(new Option("Bütün ixtisaslar", ""),
+    ...fields.map(([id, label]) => new Option(label, id)));
+  historyField.value = unique.has(selected) ? selected : "";
+}
+
+function selectCabinetEntries(entries, {query, major, days, sort}, now = new Date()) {
+  const normalize = (value) => value.normalize("NFC").toLocaleLowerCase("az");
+  const search = normalize(query.trim());
+  const earliest = new Date(now);
+  if (days) {
+    earliest.setHours(0, 0, 0, 0);
+    earliest.setDate(earliest.getDate() - days + 1);
+  }
+  const matches = entries.filter((entry) => {
+    if (major && entry.major !== major) return false;
+    if (days) {
+      const date = new Date(entry.date);
+      if (!(date >= earliest && date <= now)) return false;
+    }
+    return !search || [entry.file, entry.majorName || entry.major].some(
+      (value) => typeof value === "string" && normalize(value).includes(search));
+  });
+  const newestFirst = (a, b) => Date.parse(b.date) - Date.parse(a.date);
+  if (sort === "highest") return matches.sort((a, b) => b.total - a.total || newestFirst(a, b));
+  if (sort === "lowest") return matches.sort((a, b) => a.total - b.total || newestFirst(a, b));
+  if (sort === "oldest") return matches.sort((a, b) => newestFirst(b, a));
+  return matches.sort(newestFirst);
+}
+
+function renderCabinetHistory(entries) {
+  const visible = selectCabinetEntries(entries, {
+    query: historySearch.value, major: historyField.value, days: Number(historyPeriod.value), sort: historySort.value,
+  });
+  const body = document.querySelector("#cabinet-history");
+  body.replaceChildren();
+  historyControls.hidden = !entries.length;
+  document.querySelector("#cabinet-table-wrap").hidden = !visible.length;
+  document.querySelector("#cabinet-empty").hidden = Boolean(entries.length);
+  document.querySelector("#cabinet-history-no-match").hidden = !entries.length || Boolean(visible.length);
+
+  visible.forEach((entry) => {
     const tr = document.createElement("tr");
     const stats = planStats(entry);
     const planText = stats.percent === null ? "—" : `${stats.percent}%`;
@@ -2227,18 +2294,13 @@ function renderCabinet(user) {
     tr.appendChild(actionTd);
     body.appendChild(tr);
   });
-
-  if (profileOwner === user.id && apiMode) return;
-  profileOwner = user.id;
-  document.querySelector("#profile-education").value = user.education || "";
-  document.querySelector("#profile-interests").value = user.interests || "";
-  document.querySelector("#profile-skills").value = (user.skills || []).join(", ");
-  document.querySelector("#profile-name").value = user.name;
-  document.querySelector("#profile-surname").value = user.surname;
-  document.querySelector("#profile-email").value = user.email;
-  profileMajor.value = user.major;
-  ["profile-name", "profile-surname", "profile-major"].forEach((id) => fieldError(id, ""));
 }
+
+historySearch.addEventListener("input", () => renderCabinetHistory(historyForCurrentUser()));
+for (const filter of [historyField, historyPeriod, historySort]) {
+  filter.addEventListener("change", () => renderCabinetHistory(historyForCurrentUser()));
+}
+historyControls.addEventListener("submit", (event) => event.preventDefault());
 
 // Tarixçədən köhnə analizi aç
 async function openAnalysisFromCabinet(entry) {
