@@ -59,8 +59,7 @@ class LoginSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
 
 
-class LoginChallenge(Base):
-    __tablename__ = "login_challenges"
+class _EmailChallenge:
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     code_mac: Mapped[str] = mapped_column(String(64))
@@ -68,6 +67,14 @@ class LoginChallenge(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime)
     attempts_left: Mapped[int]
     delivered: Mapped[bool]
+
+
+class LoginChallenge(_EmailChallenge, Base):
+    __tablename__ = "login_challenges"
+
+
+class ResetChallenge(_EmailChallenge, Base):
+    __tablename__ = "password_reset_challenges"
 
 
 class UserProfile(Base):

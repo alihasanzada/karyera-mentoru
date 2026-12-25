@@ -213,6 +213,8 @@
               <button type="button" id="profile-suggest" class="btn btn-ghost beta-only">Son CV-dən bacarıqları təklif et</button>
               <button type="submit" class="btn btn-primary btn-block">Yadda saxla</button>
             </form>
+            <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
+            <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
           </article>
         </div>
       </div>
@@ -849,6 +851,41 @@
   </footer>
 
   <!-- ===== Giriş / Qeydiyyat pəncərəsi ===== -->
+  <dialog class="modal" id="security-modal" aria-labelledby="security-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="security-title">Şifrəni yenilə</h2>
+      <button type="button" class="modal-close" id="security-close" aria-label="Bağla">×</button>
+    </div>
+    <form class="auth-form" id="security-form">
+      <label class="field" id="recovery-email-field">
+        <span class="field-label">E-poçt</span>
+        <input class="input" id="recovery-email" type="email" autocomplete="username" maxlength="254" required>
+      </label>
+      <p class="form-note" id="security-hint" role="status"></p>
+      <label class="field" id="recovery-code-field" hidden>
+        <span class="field-label">Bərpa kodu</span>
+        <input class="input" id="recovery-code" autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required>
+      </label>
+      <label class="field" id="current-password-field" hidden>
+        <span class="field-label">Cari şifrə</span>
+        <input class="input" id="current-password" type="password" autocomplete="current-password" maxlength="128" required>
+      </label>
+      <label class="field" id="new-password-field" hidden>
+        <span class="field-label">Yeni şifrə (ən azı 8 simvol)</span>
+        <input class="input" id="new-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+      </label>
+      <label class="field" id="repeat-password-field" hidden>
+        <span class="field-label">Yeni şifrəni təkrarla</span>
+        <input class="input" id="repeat-password" type="password" autocomplete="new-password" minlength="8" maxlength="128" required>
+      </label>
+      <p class="form-error" id="security-error" role="alert"></p>
+      <button type="submit" class="btn btn-primary btn-block" id="security-submit">Kod göndər</button>
+      <button type="button" class="link-btn" id="recovery-resend" hidden>Kodu yenidən göndər</button>
+      <button type="button" class="btn btn-ghost btn-block" id="logout-all" hidden>Bütün cihazlardan çıx</button>
+      <button type="button" class="link-btn" id="back-to-login">Girişə qayıt</button>
+    </form>
+  </dialog>
+
   <dialog class="modal" id="auth-modal" aria-labelledby="auth-title">
     <div class="modal-head">
       <h2 class="modal-title" id="auth-title">
@@ -882,6 +919,7 @@
         <p class="form-notice" id="login-notice" role="status"></p>
         <p class="form-error" id="login-error" role="alert"></p>
         <button type="submit" class="btn btn-primary btn-block">Daxil ol</button>
+        <button type="button" class="link-btn" id="forgot-password">Şifrəni unutmusan?</button>
         <p class="auth-switch">Hesabın yoxdur? <button type="button" class="link-btn auth-switch-btn" data-tab="tab-register">Qeydiyyatdan keç</button></p>
       </form>
       <form class="auth-form" id="otp-form" hidden novalidate aria-labelledby="otp-title">
@@ -1050,6 +1088,7 @@
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
   <script src="js/script.js?v=cv-consent-1"></script>
+  <script src="js/account-security.js"></script>
   <script src="js/applications.js"></script>
   <script src="js/yenilikler.js"></script>
   <script src="js/i18n-data.js"></script>

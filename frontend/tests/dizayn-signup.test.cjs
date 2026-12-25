@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const SOURCE = ["email-otp.js", "script.js"]
+const SOURCE = ["email-otp.js", "script.js", "account-security.js"]
   .map((file) => fs.readFileSync(path.join(__dirname, "../../dizayn/js", file), "utf8")).join("\n");
 const FIELDS = [{ id: "frontend", name: "Frontend", group: "IT" }, { id: "cybersecurity", name: "Kibertəhlükəsizlik", group: "IT" }];
 const SIGNUP_VALUES = {
@@ -97,6 +97,33 @@ function backend(signupResponse, requests) {
     return { ok: false, status: 401, json: async () => ({ detail: "Hesabına daxil ol." }) };
   };
 }
+
+test("password recovery checks confirmation and returns to login without creating a session", async () => {
+  const requests = [];
+  const fallback = backend(null, requests);
+  const { node, context } = await setup(async (url, options) => {
+    if (!url.startsWith("/api/auth/password/")) return fallback(url, options);
+    requests.push({url, body: JSON.parse(options.body)});
+    return {ok: true, json: async () => ({resend_after: 60})};
+  });
+  const submit = () => node("security-form").onsubmit({preventDefault() {}});
+  node("login-email").value = "reset@example.test";
+  node("forgot-password").onclick();
+  assert.equal(node("recovery-email").value, "reset@example.test");
+  await submit();
+  assert.equal(node("recovery-resend").disabled, true);
+  assert.equal(node("recovery-code").disabled, false);
+  node("recovery-code").value = "123456";
+  node("new-password").value = "synthetic-test-only";
+  await submit();
+  assert.match(node("security-error").textContent, /uyğun gəlmir/);
+  node("repeat-password").value = node("new-password").value;
+  await submit();
+  assert.equal(requests.filter(r => r.url === "/api/auth/password/reset").length, 1);
+  assert.equal(node("auth-modal").open, true);
+  assert.equal(vm.runInContext("apiUser", context), null);
+  assert.match(node("login-notice").textContent, /yeniləndi/);
+});
 
 test("dizayn signup sends the full profile and opens the login tab after 201", async () => {
   const requests = [];

@@ -6,15 +6,15 @@ import re
 import secrets
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints, field_validator
-from sqlalchemy import select, text
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
 from app.config import settings
-from app.db.db_models import LoginSession, User
+from app.db.db_models import LoginChallenge, LoginSession, ResetChallenge, User
 from app.db.profile_migration import has_legacy_design_columns
 from app.deps import VERIFIED_SESSION_PREFIX, current_user
 from app.models.schemas import ProfileInput
@@ -35,9 +35,8 @@ def _known_specialty(value: str) -> str:
     return value
 
 
-class Credentials(BaseModel):
+class EmailInput(BaseModel):
     email: str = Field(max_length=254)
-    password: str = Field(min_length=1, max_length=128)
 
     @field_validator("email")
     @classmethod
@@ -46,6 +45,10 @@ class Credentials(BaseModel):
         if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", value):
             raise ValueError("Düzgün e-poçt daxil et.")
         return value
+
+
+class Credentials(EmailInput):
+    password: str = Field(min_length=1, max_length=128)
 
 
 class SignupData(Credentials):
@@ -73,6 +76,15 @@ class OTPCode(BaseModel):
     code: SecretStr
 
 
+class PasswordReset(OTPCode, EmailInput):
+    new_password: SecretStr = Field(min_length=MIN_PASSWORD, max_length=128)
+
+
+class PasswordChange(BaseModel):
+    current_password: SecretStr = Field(min_length=1, max_length=128)
+    new_password: SecretStr = Field(min_length=MIN_PASSWORD, max_length=128)
+
+
 class ProfileUpdate(BaseModel):
     first_name: Name | None = None
     last_name: Name | None = None
@@ -92,6 +104,11 @@ def _public(user: User, profile: ProfileInput) -> dict:
 def _hash_password(password: str, salt: bytes) -> str:
     digest = scrypt(password.encode(), salt=salt, n=16384, r=8, p=1, dklen=32)
     return salt.hex() + ":" + digest.hex()
+
+
+def _matches(password: str, stored: str) -> bool:
+    salt = bytes.fromhex(stored.split(":")[0])
+    return secrets.compare_digest(_hash_password(password, salt), stored)
 
 
 def _create_user(db: Session, email: str, password_hash: str) -> User:
@@ -151,8 +168,7 @@ def login(data: Credentials, response: Response, request: Request, db: Session =
     if not user:
         _hash_password(data.password, b"\0" * 16)
         raise HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
-    salt = bytes.fromhex(user.password_hash.split(":")[0])
-    if not secrets.compare_digest(_hash_password(data.password, salt), user.password_hash):
+    if not _matches(data.password, user.password_hash):
         raise HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
     if settings.auth_mode == "email-otp":
         token = login_otp.issue(db, user)
@@ -205,6 +221,61 @@ def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     store_profile(db, user.id, updated)
     db.commit()
     return _public(user, updated)
+
+
+def _revoke_all(db: Session, user_id: int, response: Response) -> dict:
+    for model in (LoginSession, LoginChallenge, ResetChallenge):
+        db.execute(delete(model).where(model.user_id == user_id))
+    db.commit()
+    response.delete_cookie("session", path="/")
+    for cookie in (login_otp.OTP_COOKIE, login_otp.RESET_COOKIE):
+        response.delete_cookie(cookie, path="/api/auth")
+    response.headers["Cache-Control"] = "no-store"
+    return {"ok": True}
+
+
+def _replace_password(db: Session, user: User, password: SecretStr, response: Response) -> dict:
+    # A stale request must not overwrite a newer password.
+    changed = db.execute(update(User).where(
+        User.id == user.id, User.password_hash == user.password_hash,
+    ).values(password_hash=_hash_password(password.get_secret_value(), secrets.token_bytes(16))))
+    if not changed.rowcount:
+        db.rollback()
+        raise HTTPException(409, "Şifrə artıq dəyişib. Yenidən daxil ol.")
+    return _revoke_all(db, user.id, response)
+
+
+@router.post("/password/request", status_code=202)
+def request_reset(data: EmailInput, tasks: BackgroundTasks, response: Response,
+                  request: Request, db: Session = Depends(get_db)):
+    browser = request.cookies.get(login_otp.RESET_COOKIE) or secrets.token_urlsafe(32)
+    token = login_otp.recovery_token(browser, data.email)
+    response.set_cookie(login_otp.RESET_COOKIE, browser, max_age=login_otp.OTP_AGE + 30,
+                        httponly=True, secure=settings.render or request.url.scheme == "https",
+                        samesite="strict", path="/api/auth")
+    response.headers["Cache-Control"] = "no-store"
+    tasks.add_task(login_otp.deliver_reset, db.get_bind(), data.email, token)
+    return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
+
+
+@router.post("/password/reset")
+def reset_password(data: PasswordReset, request: Request, response: Response, db: Session = Depends(get_db)):
+    token = login_otp.recovery_token(request.cookies.get(login_otp.RESET_COOKIE), data.email)
+    user = login_otp.consume(db, token, data.code.get_secret_value(), reset=True)
+    return _replace_password(db, user, data.new_password, response)
+
+
+@router.post("/password/change")
+def change_password(data: PasswordChange, response: Response, user: User = Depends(current_user),
+                    db: Session = Depends(get_db)):
+    if not _matches(data.current_password.get_secret_value(), user.password_hash):
+        raise HTTPException(403, "Cari şifrə yanlışdır.")
+    return _replace_password(db, user, data.new_password, response)
+
+
+@router.post("/logout-all")
+def logout_all(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return _revoke_all(db, user.id, response)
 
 
 @router.post("/logout")

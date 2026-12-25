@@ -58,6 +58,16 @@ def brevo_settings(monkeypatch):
     monkeypatch.setattr(otp_email.settings, "brevo_api_key", SecretStr("fixture-only-api-key"))
 
 
+def test_brevo_separates_reset_from_login(monkeypatch, brevo_settings):
+    post = Mock(return_value=httpx.Response(201))
+    monkeypatch.setattr(otp_email.httpx, "post", post)
+    otp_email.send_reset_code("recipient@example.test", "012345")
+    message = post.call_args.kwargs["json"]
+    assert "bərpa" in message["subject"]
+    assert "012345" in message["textContent"]
+    assert message["subject"] != otp_email.SUBJECT
+
+
 def test_brevo_sends_login_code_over_https(monkeypatch, brevo_settings):
     post = Mock(return_value=httpx.Response(201))
     monkeypatch.setattr(otp_email.httpx, "post", post)

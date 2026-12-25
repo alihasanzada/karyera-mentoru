@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Depends, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
@@ -25,6 +25,13 @@ def _history(db: Session, user_id: int, limit: int) -> list[MentorTurn]:
 def mentor_history(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "no-store"
     return _history(db, user.id, 50)
+
+
+@router.delete("/history")
+def clear_history(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    db.execute(delete(MentorMessage).where(MentorMessage.user_id == user.id))
+    db.commit()
+    return {"ok": True}
 
 
 @router.post("", response_model=MentorReply)

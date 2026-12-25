@@ -5,6 +5,8 @@ from fastapi import Request
 from starlette.responses import JSONResponse
 
 AUTH_PATHS = {
+    "/api/auth/password/request", "/api/auth/password/reset", "/api/auth/password/change",
+    "/api/auth/logout-all",
     "/api/auth/login", "/api/auth/signup", "/api/auth/otp/verify", "/api/auth/otp/resend", "/api/auth/otp/cancel",
 }
 AI_PATHS = {"/api/evaluate", "/api/cv/analyze", "/api/match/analyze", "/api/mentor", "/api/chat"}
