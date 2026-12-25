@@ -7,12 +7,40 @@
   const list = document.querySelector("#applications-list");
   const status = document.querySelector("#applications-status");
   const filter = document.querySelector("#applications-filter");
+  const search = document.querySelector("#applications-search");
+  const sort = document.querySelector("#applications-sort");
+  const cancel = document.querySelector("#application-cancel");
+  const title = document.querySelector("#application-form-title");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
 
   let items = [];
   let view = 0;
+  let editing = null;
+  let busy = false;
+
+  function setEditor(item) {
+    editing = item;
+    form.reset();
+    form.elements.applied_date.required = Boolean(item);
+    if (item) {
+      for (const field of ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes"]) {
+        form.elements[field].value = item[field] ?? "";
+      }
+    }
+    title.textContent = item ? "Müraciəti redaktə et" : "Yeni müraciət əlavə et";
+    submit.textContent = item ? "Yadda saxla" : "Əlavə et";
+    cancel.hidden = !item;
+    if (item) {
+      add.open = true;
+      form.elements.company.focus();
+    }
+  }
+
+  function normalize(value) {
+    return value.normalize("NFC").toLocaleLowerCase("az");
+  }
 
   function text(tag, value) {
     const element = document.createElement(tag);
@@ -22,8 +50,13 @@
 
   function paint() {
     list.replaceChildren();
-    for (const item of items) {
+    const query = normalize(search.value.trim());
+    const factor = sort.value === "oldest" ? 1 : -1;
+    const ordered = [...items].sort((a, b) =>
+      factor * (a.applied_date.localeCompare(b.applied_date) || a.id - b.id));
+    for (const item of ordered) {
       if (filter.value && item.status !== filter.value) continue;
+      if (query && ![item.company, item.position].some(value => normalize(value).includes(query))) continue;
       const row = document.createElement("li");
       row.className = "card";
       row.append(text("strong", item.position), text("p", [item.company, item.applied_date].join(" · ")));
@@ -46,6 +79,7 @@
         }
       }, (updated) => {
         items = items.map((row) => row.id === updated.id ? updated : row);
+        if (editing?.id === updated.id) form.elements.status.value = updated.status;
         paint();
         status.textContent = "Status yeniləndi.";
       }));
@@ -58,22 +92,31 @@
         if (!confirm(item.position + " müraciəti silinsin?")) return;
         send(remove, () => api("/api/applications/" + item.id, { method: "DELETE" }), () => {
           items = items.filter((row) => row.id !== item.id);
+          if (editing?.id === item.id) {
+            setEditor(null);
+            add.open = false;
+          }
           paint();
           status.textContent = "Müraciət silindi.";
         });
       });
-      controls.append(select, remove);
+      const edit = text("button", "Redaktə et");
+      edit.className = "btn btn-ghost";
+      edit.type = "button";
+      edit.addEventListener("click", () => setEditor(item));
+      controls.append(select, edit, remove);
       row.append(controls);
       list.append(row);
     }
-    if (!list.children.length) list.append(text("li", filter.value ? "Bu statusda müraciət yoxdur." : "Hələ müraciət yoxdur."));
+    if (!list.children.length) list.append(text("li", query || filter.value ? "Uyğun müraciət tapılmadı." : "Hələ müraciət yoxdur."));
   }
 
   async function send(control, request, success) {
+    if (busy) return;
     const current = view;
     const owner = apiUser?.id;
     const active = () => dialog.open && view === current && apiUser?.id === owner;
-    control.disabled = true;
+    busy = control.disabled = submit.disabled = list.inert = cancel.disabled = true;
     status.textContent = "Yüklənir…";
     try {
       const data = await request();
@@ -84,13 +127,15 @@
     } catch (error) {
       if (active()) status.textContent = error.message;
     } finally {
-      if (active()) control.disabled = false;
+      if (active()) busy = control.disabled = submit.disabled = list.inert = cancel.disabled = false;
     }
   }
 
   document.querySelector("#applications-open").addEventListener("click", () => {
     if (!apiUser || dialog.open) return;
     ++view;
+    busy = false;
+    setEditor(null);
     add.open = false;
     dialog.showModal();
     send(submit, () => api("/api/applications"), (saved) => {
@@ -103,27 +148,41 @@
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     ++view;
+    busy = submit.disabled = list.inert = cancel.disabled = false;
     items = [];
-    form.reset();
+    setEditor(null);
     filter.value = "";
+    search.value = "";
+    sort.value = "newest";
     status.textContent = "";
     list.replaceChildren();
   });
   filter.addEventListener("change", paint);
+  sort.addEventListener("change", paint);
+  search.addEventListener("input", paint);
+  cancel.addEventListener("click", () => {
+    setEditor(null);
+    add.open = false;
+    title.focus();
+  });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     if (submit.disabled) return;
     const data = Object.fromEntries(new FormData(form));
-    for (const key of ["applied_date", "next_step_date"]) {
-      if (!data[key]) delete data[key];
-    }
-    send(submit, () => sendJson("/api/applications", data), (created) => {
-      items.unshift(created);
-      filter.value = "";
-      form.reset();
+    const id = editing?.id;
+    if (!data.applied_date) delete data.applied_date;
+    data.next_step_date ||= null;
+    const endpoint = id ? "/api/applications/" + id : "/api/applications";
+    send(submit, () => sendJson(endpoint, data, id ? "PATCH" : "POST"), (saved) => {
+      items = id ? items.map((row) => row.id === id ? saved : row) : [saved, ...items];
+      if (!id) {
+        filter.value = "";
+        search.value = "";
+      }
+      setEditor(null);
       add.open = false;
       paint();
-      status.textContent = "Müraciət əlavə olundu.";
+      status.textContent = id ? "Müraciət yeniləndi." : "Müraciət əlavə olundu.";
     });
   });
 })();

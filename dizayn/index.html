@@ -1005,7 +1005,7 @@
       <button class="modal-close" type="button" id="applications-close" aria-label="Müraciətləri bağla">×</button>
     </div>
     <details id="application-add">
-      <summary>Yeni müraciət əlavə et</summary>
+      <summary id="application-form-title">Yeni müraciət əlavə et</summary>
       <form id="application-form" class="auth-form">
         <div class="field-row">
           <label>Şirkət <input class="input" name="company" required maxlength="120"></label>
@@ -1028,10 +1028,20 @@
         </div>
         <label>Qeyd <textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
         <button type="submit" class="btn btn-primary">Əlavə et</button>
+        <button type="button" class="btn btn-ghost" id="application-cancel" hidden>Ləğv et</button>
       </form>
     </details>
-    <label for="applications-filter">Statusa görə filtr</label>
-    <select class="input" id="applications-filter"></select>
+    <label for="applications-search">Şirkət və ya vəzifə axtar</label>
+    <input class="input" id="applications-search" type="search" maxlength="120">
+    <div class="field-row">
+      <label>Statusa görə filtr <select class="input" id="applications-filter"></select></label>
+      <label>Müraciət tarixinə görə sırala
+        <select class="input" id="applications-sort">
+          <option value="newest">Ən yeni tarix</option>
+          <option value="oldest">Ən köhnə tarix</option>
+        </select>
+      </label>
+    </div>
     <p id="applications-status" role="status"></p>
     <ul id="applications-list"></ul>
   </dialog>
@@ -1089,7 +1099,7 @@
   <script src="js/chat-data.js"></script>
   <script src="js/script.js?v=cv-consent-1"></script>
   <script src="js/account-security.js"></script>
-  <script src="js/applications.js"></script>
+  <script src="js/applications.js?v=edit-1"></script>
   <script src="js/yenilikler.js"></script>
   <script src="js/i18n-data.js"></script>
   <script src="js/i18n.js"></script>
