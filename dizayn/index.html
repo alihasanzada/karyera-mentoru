@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=usability-1">
+  <link rel="stylesheet" href="css/style.css?v=history-compare-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -179,8 +179,10 @@
               <label class="field-hint"><input id="cabinet-history-favorites" type="checkbox"> Yalnız sevimlilər (temporary)</label>
             </form>
             <div id="history-selection-controls" hidden>
+              <button type="button" class="btn btn-ghost" id="history-compare" aria-describedby="history-compare-hint" disabled>Analizləri müqayisə et (temporary)</button>
               <button type="button" class="btn btn-ghost" id="history-selection-review" disabled>Seçilənləri nəzərdən keçir (temporary)</button>
               <output id="history-selection-count" aria-label="Seçilən analizlərin sayı">0</output>
+              <p class="field-hint" id="history-compare-hint">Müqayisə üçün iki analiz seç.</p>
             </div>
             <p class="field-hint" id="cabinet-history-no-match" role="status" hidden>Uyğun analiz tapılmadı.</p>
             <button class="btn btn-ghost" type="button" id="retry-history" hidden>Tarixçəni yenidən yüklə (temporary)</button>
@@ -1022,6 +1024,24 @@
     <button type="button" class="btn btn-primary" id="history-delete-confirm">Seçilənləri sil</button>
   </dialog>
 
+  <dialog class="modal" id="history-compare-modal" aria-labelledby="history-compare-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="history-compare-title">CV analizlərinin müqayisəsi (temporary)</h2>
+      <button type="button" class="modal-close" id="history-compare-close" aria-label="Bağla">×</button>
+    </div>
+    <p class="form-note" id="history-compare-status" role="status"></p>
+    <button type="button" class="btn btn-ghost" id="history-compare-retry" hidden>Yenidən cəhd et</button>
+    <div id="history-compare-content" hidden>
+      <p class="field-hint" id="history-compare-fields" hidden>Bu analizlər fərqli ixtisaslar üçündür. Bal fərqi göstərilmir.</p>
+      <table class="history-comparison-table">
+        <thead>
+          <tr><th scope="col">Meyar</th><th scope="col">Əvvəlki analiz</th><th scope="col">Sonrakı analiz</th><th scope="col" id="history-compare-delta">Bal fərqi</th></tr>
+        </thead>
+        <tbody id="history-compare-rows"></tbody>
+      </table>
+    </div>
+  </dialog>
+
   <dialog class="modal" id="history-edit-modal" aria-labelledby="history-edit-title">
     <div class="modal-head">
       <h2 class="modal-title" id="history-edit-title">Analizi redaktə et (temporary)</h2>
@@ -1278,12 +1298,12 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=privacy-1"></script>
+  <script src="js/script.js?v=history-compare-1"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=privacy-1"></script>
+  <script src="js/i18n-data.js?v=history-compare-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
   <script src="js/privacy.js"></script>

@@ -310,9 +310,23 @@ test("CV history clears selections hidden by the filters and resets on sign-out"
   })()`, context);
   assert.equal(count, "42");
   assert.equal(node("history-selection-review").disabled, false);
+  assert.equal(node("history-compare").disabled, true);
+  vm.runInContext('historySelected.add("43"); updateHistorySelection()', context);
+  assert.equal(node("history-compare").disabled, false);
+  vm.runInContext('historySelected.add("44"); updateHistorySelection()', context);
+  assert.equal(node("history-compare").disabled, true);
   vm.runInContext("clearAccountState()", context);
   assert.equal(vm.runInContext("historySelected.size", context), 0);
   assert.equal(node("history-selection-review").disabled, true);
+});
+
+test("CV comparison aligns categories by key and leaves absent scores empty", async () => {
+  const {context} = await setup(backend(null, []));
+  const scores = vm.runInContext(`JSON.stringify(comparisonMetrics(
+    {overall_score: 45, categories: [{key:"ats", score:42}, {key:"structure", score:0}]},
+    {overall_score: 67, categories: [{key:"field_fit", score:80}, {key:"ats", score:50}]}
+  ).map(row => row.slice(1)))`, context);
+  assert.deepEqual(JSON.parse(scores), [[45, 67], [0, null], [42, 50], [null, null], [null, 80]]);
 });
 
 test("history and roadmap reads coalesce, and old account data is discarded", async () => {

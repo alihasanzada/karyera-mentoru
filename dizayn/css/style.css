@@ -2078,6 +2078,23 @@ section[id] {
   backdrop-filter: blur(3px);
 }
 
+#history-compare-modal {
+  max-width: 640px;
+}
+
+.history-comparison-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.history-comparison-table :is(th, td) {
+  padding: 8px 5px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .modal[open] {
   animation: modal-in 0.25s ease;
 }

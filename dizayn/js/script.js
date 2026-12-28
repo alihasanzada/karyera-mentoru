@@ -2033,6 +2033,7 @@ function clearAccountState() {
   historyControls.reset();
   historySelected.clear();
   if (historyDeleteModal.open) historyDeleteModal.close();
+  if (historyCompareModal.open) historyCompareModal.close();
   selectionControls.hidden = true;
   updateHistorySelection();
   if (historyEditModal.open) historyEditModal.close();
@@ -2239,6 +2240,13 @@ const historySelected = new Set();
 const selectionControls = document.querySelector("#history-selection-controls");
 const selectionReview = document.querySelector("#history-selection-review");
 const selectionCount = document.querySelector("#history-selection-count");
+const historyCompare = document.querySelector("#history-compare");
+const historyCompareModal = document.querySelector("#history-compare-modal");
+const historyCompareStatus = document.querySelector("#history-compare-status");
+const historyCompareContent = document.querySelector("#history-compare-content");
+const historyCompareRows = document.querySelector("#history-compare-rows");
+const historyCompareRetry = document.querySelector("#history-compare-retry");
+let comparisonRequest;
 const historyDeleteModal = document.querySelector("#history-delete-modal");
 const historyDeleteList = document.querySelector("#history-delete-list");
 const historyDeleteConfirm = document.querySelector("#history-delete-confirm");
@@ -2247,8 +2255,83 @@ let pendingHistoryDeletion = [];
 
 function updateHistorySelection() {
   selectionReview.disabled = !historySelected.size;
+  historyCompare.disabled = historySelected.size !== 2;
   selectionCount.textContent = historySelected.size;
 }
+
+function comparisonMetrics(earlier, later) {
+  const byKey = result => new Map(result.categories.map(category => [category.key, category]));
+  const first = byKey(earlier);
+  const second = byKey(later);
+  return [
+    ["Ümumi bal", earlier.overall_score, later.overall_score],
+    ...CATEGORY_ORDER.map(key => [
+      (first.get(key) || second.get(key))?.label || key,
+      first.get(key)?.score,
+      second.get(key)?.score,
+    ]),
+  ];
+}
+
+async function compareHistory(entries) {
+  const request = comparisonRequest = Symbol();
+  const epoch = accountEpoch;
+  const active = () => comparisonRequest === request && accountEpoch === epoch && historyCompareModal.open;
+  historyCompareContent.hidden = true;
+  historyCompareRows.replaceChildren();
+  historyCompareRetry.hidden = true;
+  historyCompareStatus.textContent = "Analizlər yüklənir…";
+  try {
+    const details = await Promise.all(entries.map(entry => api(`/api/history/${encodeURIComponent(entry.id)}`)));
+    if (!active()) return;
+    const [earlier, later] = details.map(detail => detail.result);
+    const sameField = Boolean(earlier.field_id) && earlier.field_id === later.field_id;
+    document.querySelector("#history-compare-fields").hidden = sameField;
+    document.querySelector("#history-compare-delta").hidden = !sameField;
+    const rows = [
+      ["Analizin adı", ...entries.map(entry => entry.title || entry.file)],
+      ["Tarix", ...entries.map(entry => formatDate(entry.date))],
+      ["İxtisas", earlier.field_name, later.field_name],
+      ...comparisonMetrics(earlier, later),
+    ];
+    for (const [label, left, right] of rows) {
+      const row = historyCompareRows.insertRow();
+      const header = document.createElement("th");
+      header.scope = "row";
+      header.textContent = label;
+      row.append(header);
+      row.insertCell().textContent = left ?? "—";
+      row.insertCell().textContent = right ?? "—";
+      if (sameField) {
+        const delta = Number.isFinite(left) && Number.isFinite(right) ? right - left : null;
+        row.insertCell().textContent = delta === null ? "—" : delta > 0 ? `+${delta}` : String(delta);
+      }
+    }
+    historyCompareStatus.textContent = "";
+    historyCompareContent.hidden = false;
+  } catch {
+    if (!active()) return;
+    historyCompareStatus.textContent = "Analizləri yükləmək alınmadı.";
+    historyCompareRetry.hidden = false;
+    historyCompareRetry.onclick = () => compareHistory(entries);
+  }
+}
+
+historyCompare.addEventListener("click", () => {
+  if (!apiUser || historyCompareModal.open) return;
+  const entries = historyForCurrentUser().filter(entry => historySelected.has(entry.id))
+    .sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || Number(a.id) - Number(b.id));
+  if (entries.length !== 2) return;
+  historyCompareModal.showModal();
+  compareHistory(entries);
+});
+document.querySelector("#history-compare-close").onclick = () => historyCompareModal.close();
+historyCompareModal.addEventListener("close", () => {
+  if (historyCompareModal.open) return;
+  comparisonRequest = null;
+  historyCompareRows.replaceChildren();
+  historyCompareRetry.onclick = null;
+});
 
 selectionReview.addEventListener("click", () => {
   if (!apiUser || historyDeleteModal.open) return;
