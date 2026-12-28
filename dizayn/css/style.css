@@ -4020,6 +4020,11 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
   margin-bottom: 1rem;
 }
 
+#applications-export {
+  max-width: 100%;
+  white-space: normal;
+}
+
 #applications-list,
 .account-sessions-list {
   display: grid;

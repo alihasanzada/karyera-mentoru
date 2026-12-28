@@ -11,6 +11,7 @@
   const sort = document.querySelector("#applications-sort");
   const cancel = document.querySelector("#application-cancel");
   const title = document.querySelector("#application-form-title");
+  const exportButton = document.querySelector("#applications-export");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
@@ -48,15 +49,19 @@
     return element;
   }
 
-  function paint() {
-    list.replaceChildren();
+  function visibleItems() {
     const query = normalize(search.value.trim());
     const factor = sort.value === "oldest" ? 1 : -1;
-    const ordered = [...items].sort((a, b) =>
-      factor * (a.applied_date.localeCompare(b.applied_date) || a.id - b.id));
-    for (const item of ordered) {
-      if (filter.value && item.status !== filter.value) continue;
-      if (query && ![item.company, item.position].some(value => normalize(value).includes(query))) continue;
+    return items.filter(item => (!filter.value || item.status === filter.value)
+      && (!query || [item.company, item.position].some(value => normalize(value).includes(query))))
+      .sort((a, b) => factor * (a.applied_date.localeCompare(b.applied_date) || a.id - b.id));
+  }
+
+  function paint() {
+    list.replaceChildren();
+    const visible = visibleItems();
+    exportButton.disabled = busy || !visible.length;
+    for (const item of visible) {
       const row = document.createElement("li");
       row.className = "card";
       row.append(text("strong", item.position), text("p", [item.company, item.applied_date].join(" · ")));
@@ -108,8 +113,38 @@
       row.append(controls);
       list.append(row);
     }
-    if (!list.children.length) list.append(text("li", query || filter.value ? "Uyğun müraciət tapılmadı." : "Hələ müraciət yoxdur."));
+    if (!visible.length) list.append(text("li", search.value.trim() || filter.value ? "Uyğun müraciət tapılmadı." : "Hələ müraciət yoxdur."));
   }
+
+  function csvCell(value) {
+    let cell = String(value ?? "");
+    // Quote every cell and guard text that spreadsheet apps may read as a formula.
+    if (/^[\s\u0000-\u001f]*[=+\-@＝＋－＠]|^[\t\r\n]/u.test(cell)) cell = "'" + cell;
+    return '"' + cell.replaceAll('"', '""') + '"';
+  }
+
+  exportButton.addEventListener("click", () => {
+    if (!apiUser || !dialog.open || busy) return;
+    const selected = visibleItems();
+    if (!selected.length) return;
+    const translate = window.kmT || (value => value);
+    const headers = ["Şirkət", "Vəzifə", "Status", "Müraciət tarixi", "Növbəti addım", "Növbəti addımın tarixi", "Qeyd"];
+    const labels = new Map(statuses);
+    const rows = [headers.map(translate), ...selected.map(item => [
+      item.company, item.position, translate(labels.get(item.status) || item.status),
+      item.applied_date, item.next_step, item.next_step_date, item.notes,
+    ])];
+    const csv = rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+    const url = URL.createObjectURL(new Blob(["\uFEFF", csv], {type: "text/csv;charset=utf-8"}));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "karyera-mentoru-applications.csv";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    status.textContent = "Müraciətlər CSV faylı kimi endirildi.";
+  });
 
   async function send(control, request, success) {
     if (busy) return;
@@ -117,6 +152,7 @@
     const owner = apiUser?.id;
     const active = () => dialog.open && view === current && apiUser?.id === owner;
     busy = control.disabled = submit.disabled = list.inert = cancel.disabled = true;
+    exportButton.disabled = true;
     status.textContent = "Yüklənir…";
     try {
       const data = await request();
@@ -127,7 +163,10 @@
     } catch (error) {
       if (active()) status.textContent = error.message;
     } finally {
-      if (active()) busy = control.disabled = submit.disabled = list.inert = cancel.disabled = false;
+      if (active()) {
+        busy = control.disabled = submit.disabled = list.inert = cancel.disabled = false;
+        exportButton.disabled = !visibleItems().length;
+      }
     }
   }
 
@@ -150,6 +189,7 @@
     ++view;
     busy = submit.disabled = list.inert = cancel.disabled = false;
     items = [];
+    exportButton.disabled = true;
     setEditor(null);
     filter.value = "";
     search.value = "";

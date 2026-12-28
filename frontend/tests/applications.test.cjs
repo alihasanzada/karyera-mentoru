@@ -21,7 +21,7 @@ function element(tag = "") {
   };
 }
 
-async function setup(items) {
+async function setup(items, translations = {}) {
   const nodes = new Map();
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, element());
@@ -35,8 +35,22 @@ async function setup(items) {
   form.querySelector = () => node("#submit");
   node("#applications-sort").value = "newest";
   const requests = [];
+  const downloads = [];
   vm.runInNewContext(source, {
-    document: { querySelector: node, createElement: element }, apiUser: {id: 1},
+    document: {
+      querySelector: node, createElement: tag => {
+        const el = element(tag);
+        el.click = () => downloads.push({filename: el.download, data: el.href});
+        el.remove = () => {};
+        return el;
+      },
+      body: {appendChild() {}},
+    },
+    window: {kmT: value => translations[value] ?? value},
+    URL: {createObjectURL: blob => blob.parts.join(""), revokeObjectURL() {}},
+    Blob: class { constructor(parts) { this.parts = parts; } },
+    setTimeout() {},
+    apiUser: {id: 1},
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     FormData: class {
       constructor() { return fields.map(field => [field, form.elements[field].value]); }
@@ -49,7 +63,7 @@ async function setup(items) {
   });
   node("#applications-open").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
-  return {node, form, requests, list: node("#applications-list")};
+  return {node, form, requests, downloads, list: node("#applications-list")};
 }
 
 test("tracker searches Azerbaijani names, combines status filters and sorts by application date", async () => {
@@ -87,4 +101,31 @@ test("tracker edits a saved record and clears an optional date without creating 
   assert.equal(requests[0].data.next_step_date, null);
   assert.equal(list.children.length, 1);
   assert.match(list.children[0].children[1].textContent, /Yeni şirkət/);
+});
+
+test("tracker exports filtered rows in displayed order and guards formula-like text", async () => {
+  const selected = {...record, company: 'İnkişaf, "ASC"', notes: ' =1+1\nİkinci sətir'};
+  const older = {...record, id: 9, applied_date: "2024-01-01", notes: "Safe text"};
+  const hidden = {...record, id: 8, company: "Atlas", status: "offer"};
+  const {node, downloads, requests} = await setup([selected, hidden, older], {Şirkət: "Company", Göndərildi: "Applied"});
+  node("#applications-filter").value = "applied";
+  node("#applications-filter").listeners.change();
+  node("#applications-sort").value = "oldest";
+  node("#applications-sort").listeners.change();
+  node("#applications-export").listeners.click();
+  assert.equal(downloads.length, 1);
+  const {filename, data} = downloads[0];
+  assert.equal(filename, "karyera-mentoru-applications.csv");
+  assert.ok(data.startsWith('\uFEFF"Company",'));
+  assert.ok(!data.includes("Atlas"));
+  assert.ok(data.indexOf("2024-01-01") < data.indexOf("2025-01-12"));
+  assert.ok(data.includes('"İnkişaf, ""ASC"""'));
+  assert.ok(data.includes('"Applied"'));
+  assert.ok(data.includes('"\' =1+1\nİkinci sətir"'));
+  assert.equal(requests.length, 0);
+  node("#applications-search").value = "absent";
+  node("#applications-search").listeners.input();
+  assert.equal(node("#applications-export").disabled, true);
+  node("#applications-export").listeners.click();
+  assert.equal(downloads.length, 1);
 });
