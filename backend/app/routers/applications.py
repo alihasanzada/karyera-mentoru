@@ -1,11 +1,11 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, insert, literal, select
+from sqlalchemy import func, insert, literal, select, update
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import ApplicationRecord, User
+from app.db.db_models import AnalysisRecord, ApplicationRecord, User
 from app.deps import current_user, get_client_id
 from app.models.schemas import (
     ApplicationCreate,
@@ -30,6 +30,8 @@ def _out(r: ApplicationRecord) -> dict:
         next_step=r.next_step,
         next_step_date=r.next_step_date,
         archived=r.archived_at is not None,
+        evaluation_id=r.evaluation_id,
+        interview_feedback=r.interview_feedback or "",
         created_at=r.created_at.isoformat() + "Z",  # UTC
         updated_at=r.updated_at.isoformat() + "Z",
     )
@@ -45,6 +47,22 @@ def _get_own(db: Session, client_id: str, application_id: int) -> ApplicationRec
     if record is None:
         raise HTTPException(status_code=404, detail="Müraciət tapılmadı.")
     return record
+
+
+def _lock_linked_evaluation(db: Session, client_id: str, evaluation_id: int | None) -> None:
+    if evaluation_id is None:
+        return
+    owned = (
+        AnalysisRecord.id == evaluation_id,
+        AnalysisRecord.client_id == client_id,
+        AnalysisRecord.kind == "evaluation",
+    )
+    if db.get_bind().dialect.name == "sqlite":
+        valid = db.scalar(update(AnalysisRecord).where(*owned).values(id=AnalysisRecord.id).returning(AnalysisRecord.id))
+    else:
+        valid = db.scalar(select(AnalysisRecord.id).where(*owned).with_for_update())
+    if valid is None:
+        raise HTTPException(404, "Qiymətləndirmə tapılmadı.")
 
 
 @router.get("", response_model=list[ApplicationOut])
@@ -80,6 +98,7 @@ def create_application(
         .scalar_subquery()
     )
     data = {"client_id": client_id, **payload.model_dump()}
+    _lock_linked_evaluation(db, client_id, payload.evaluation_id)
     if data["applied_date"] is None:
         data["applied_date"] = datetime.now(timezone.utc).date()
 
@@ -108,6 +127,8 @@ def update_application(
 ):
     record = _get_own(db, client_id, application_id)
     changes = payload.model_dump(exclude_unset=True)
+    if "evaluation_id" in changes:
+        _lock_linked_evaluation(db, client_id, changes["evaluation_id"])
     archived = changes.pop("archived", None)
     if archived is not None and archived != (record.archived_at is not None):
         record.archived_at = datetime.now(timezone.utc).replace(tzinfo=None) if archived else None

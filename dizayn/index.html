@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=csv-1">
+  <link rel="stylesheet" href="css/style.css?v=tracker-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -1095,6 +1095,13 @@
           <label>Növbəti addımın tarixi <input class="input" type="date" name="next_step_date"></label>
         </div>
         <label>Qeyd <textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
+        <label>Əlaqəli CV analizi (temporary)
+          <select class="input" name="evaluation_id" id="application-evaluation"></select>
+        </label>
+        <p class="field-hint" id="application-evaluation-error" hidden>CV analizlərinin siyahısı yüklənmədi.</p>
+        <label>Müsahibə rəyi (temporary)
+          <textarea class="input" name="interview_feedback" maxlength="2000" rows="2"></textarea>
+        </label>
         <button type="submit" class="btn btn-primary">Əlavə et</button>
         <div id="application-duplicate" class="demo-warning" hidden>
           <p id="application-duplicate-message" role="status"></p>
@@ -1115,9 +1122,15 @@
       </label>
     </div>
     <label class="field"><span><input type="checkbox" id="applications-archive-view"> Arxivlənmiş müraciətlər (temporary)</span></label>
+    <label class="field"><span><input type="checkbox" id="applications-board-view"> Kanban görünüşü (temporary)</span></label>
+    <section class="applications-summary" aria-labelledby="applications-summary-title">
+      <h3 id="applications-summary-title">Görünən müraciətlərin statistikası (temporary)</h3>
+      <dl class="field-row" id="applications-summary"></dl>
+    </section>
     <button type="button" class="btn btn-ghost" id="applications-export" disabled>Görünən müraciətləri CSV kimi endir (temporary)</button>
     <p id="applications-status" role="status"></p>
     <ul id="applications-list"></ul>
+    <div class="applications-board" id="applications-board" hidden></div>
   </dialog>
 
   <dialog class="modal pay-modal" id="pay-modal" aria-labelledby="pay-title" aria-describedby="pay-note">
@@ -1174,9 +1187,9 @@
   <script src="js/script.js?v=i18n-1"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js"></script>
-  <script src="js/applications.js?v=duplicate-1"></script>
+  <script src="js/applications.js?v=tracker-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=duplicate-1"></script>
+  <script src="js/i18n-data.js?v=tracker-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
 </body>
 </html>

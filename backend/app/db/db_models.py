@@ -117,5 +117,7 @@ class ApplicationRecord(Base):
     next_step: Mapped[str] = mapped_column(String(255), default="")
     next_step_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    evaluation_id: Mapped[int | None] = mapped_column(nullable=True)
+    interview_feedback: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)

@@ -21,16 +21,18 @@ function element(tag = "") {
   };
 }
 
-async function setup(items, translations = {}) {
+async function setup(items, translations = {}, evaluations = []) {
   const nodes = new Map();
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, element());
     return nodes.get(id);
   };
   const form = node("#application-form");
-  const fields = ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes"];
+  const fields = ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes",
+    "interview_feedback", "evaluation_id"];
   form.elements = Object.fromEntries(fields.map(field => [field, element()]));
   form.elements.status.options = [{value: "applied", text: "Göndərildi"}, {value: "offer", text: "Təklif"}];
+  form.elements.evaluation_id = node("#application-evaluation");
   form.reset = () => fields.forEach(field => { form.elements[field].value = ""; });
   form.querySelector = () => node("#submit");
   node("#applications-sort").value = "newest";
@@ -55,7 +57,8 @@ async function setup(items, translations = {}) {
     FormData: class {
       constructor() { return fields.map(field => [field, form.elements[field].value]); }
     },
-    api: async () => items,
+    api: async path => path.includes("/api/history") ? evaluations : items,
+    formatDate: date => date,
     sendJson: async (url, data, method) => {
       requests.push({url, data, method});
       return {...record, ...data};
@@ -181,4 +184,32 @@ test("tracker lets someone edit a pre-existing duplicate without re-confirming u
   assert.equal(requests.length, 1);
   assert.equal(requests[0].url, "/api/applications/8");
   assert.equal(node("#application-duplicate").hidden, true);
+});
+
+test("tracker groups visible applications by status and updates the counts when filtered", async () => {
+  const {node} = await setup([record, {...record, id: 8, company: "Atlas", status: "offer"}]);
+  const board = node("#applications-board"), stats = node("#applications-summary");
+  const counts = () => stats.children.map(entry => entry.children[1].textContent);
+  assert.deepEqual(counts(), [2, 1, 1]);
+  node("#applications-board-view").checked = true;
+  node("#applications-board-view").listeners.change();
+  assert.equal(node("#applications-list").hidden, true);
+  assert.equal(board.children.length, 2);
+  node("#applications-filter").value = "offer";
+  node("#applications-filter").listeners.change();
+  assert.deepEqual(counts(), [1, 0, 1]);
+  assert.equal(board.children.length, 1);
+  assert.equal(board.children[0].children[0].textContent, "Təklif");
+});
+
+test("tracker sends a numeric link and interview feedback when editing an application", async () => {
+  const evaluation = {id: 21, filename: "Demo.pdf", title: "Backend", created_at: "2025-01-01"};
+  const {node, form, list, requests} = await setup([record], {}, [evaluation]);
+  list.children[0].children.at(-1).children.find(button => button.textContent === "Redaktə et").listeners.click();
+  form.elements.evaluation_id.value = "21";
+  form.elements.interview_feedback.value = "Bring a portfolio";
+  form.listeners.submit({preventDefault() {}, submitter: node("#submit")});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[0].data.evaluation_id, 21);
+  assert.equal(requests[0].data.interview_feedback, "Bring a portfolio");
 });

@@ -282,7 +282,8 @@ ApplicationStatus = Literal["applied", "interview", "offer", "rejected"]
 ShortText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=120)]
 
 # Only next_step_date may be set back to null on update.
-_NOT_NULLABLE = ("company", "position", "status", "applied_date", "notes", "next_step")
+_NOT_NULLABLE = ("company", "position", "status", "applied_date", "notes", "next_step", "interview_feedback")
+ApplicationEvaluationId = Annotated[int, Field(strict=True, ge=1, le=2_147_483_647)]
 
 
 class ApplicationCreate(BaseModel):
@@ -293,6 +294,8 @@ class ApplicationCreate(BaseModel):
     notes: str = Field(default="", max_length=2000)
     next_step: str = Field(default="", max_length=255)
     next_step_date: date | None = None
+    evaluation_id: ApplicationEvaluationId | None = None
+    interview_feedback: str = Field(default="", max_length=2000)
 
 
 class ApplicationUpdate(BaseModel):
@@ -306,6 +309,8 @@ class ApplicationUpdate(BaseModel):
     next_step: str | None = Field(default=None, max_length=255)
     next_step_date: date | None = None
     archived: StrictBool = False
+    evaluation_id: ApplicationEvaluationId | None = None
+    interview_feedback: str | None = Field(default=None, max_length=2000)
 
     @model_validator(mode="after")
     def _reject_null_for_required(self):
@@ -325,6 +330,8 @@ class ApplicationOut(BaseModel):
     next_step: str
     next_step_date: date | None = None
     archived: bool = False
+    evaluation_id: int | None = None
+    interview_feedback: str = ""
     created_at: str
     updated_at: str
 

@@ -4026,6 +4026,7 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
 }
 
 #applications-list,
+.applications-lane > ul,
 .account-sessions-list {
   display: grid;
   gap: .6rem;
@@ -4034,6 +4035,7 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
 }
 
 #applications-list > li,
+.applications-lane li,
 .account-sessions-list > li {
   display: grid;
   gap: .4rem;
@@ -4042,9 +4044,48 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
 }
 
 #applications-list p,
+.applications-lane li p,
 .account-sessions-list p {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.applications-summary dl {
+  margin: .5rem 0;
+}
+
+.applications-summary dl > div {
+  display: flex;
+  gap: .5rem;
+  justify-content: space-between;
+}
+
+.applications-summary dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.applications-board {
+  display: grid;
+  gap: .75rem;
+}
+
+.applications-lane {
+  min-width: 0;
+}
+
+.applications-lane h3 {
+  font-size: 1rem;
+}
+
+.applications-lane .btn {
+  white-space: normal;
+}
+
+@media (min-width: 620px) {
+  .applications-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .rewrite-head {

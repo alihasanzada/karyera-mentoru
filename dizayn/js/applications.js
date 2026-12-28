@@ -16,11 +16,18 @@
   const duplicateWarning = document.querySelector("#application-duplicate");
   const duplicateMessage = document.querySelector("#application-duplicate-message");
   const saveDuplicate = document.querySelector("#application-save-duplicate");
+  const boardView = document.querySelector("#applications-board-view");
+  const board = document.querySelector("#applications-board");
+  const summary = document.querySelector("#applications-summary");
+  const evaluationSelect = document.querySelector("#application-evaluation");
+  const evaluationError = document.querySelector("#application-evaluation-error");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
+  const statusLabels = new Map(statuses);
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
 
   let items = [];
+  let evaluations = new Map();
   let view = 0;
   let editing = null;
   let busy = false;
@@ -38,7 +45,7 @@
     resetDuplicateWarning();
     form.elements.applied_date.required = Boolean(item);
     if (item) {
-      for (const field of ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes"]) {
+      for (const field of ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes", "interview_feedback"]) {
         form.elements[field].value = item[field] ?? "";
       }
     }
@@ -49,6 +56,7 @@
       add.open = true;
       form.elements.company.focus();
     }
+    evaluationSelect.value = item?.evaluation_id ? String(item.evaluation_id) : "";
   }
 
   function normalize(value) {
@@ -75,16 +83,28 @@
       .sort((a, b) => factor * (a.applied_date.localeCompare(b.applied_date) || a.id - b.id));
   }
 
-  function paint() {
-    list.replaceChildren();
-    const visible = visibleItems();
-    exportButton.disabled = busy || !visible.length;
-    for (const item of visible) {
+  function renderRow(item) {
       const row = document.createElement("li");
       row.className = "card";
       row.append(text("strong", item.position), text("p", [item.company, item.applied_date].join(" · ")));
       if (item.next_step) row.append(text("p", ["Növbəti addım: " + item.next_step, item.next_step_date].filter(Boolean).join(" · ")));
       if (item.notes) row.append(text("p", item.notes));
+      if (item.interview_feedback) {
+        const feedback = document.createElement("details");
+        feedback.append(text("summary", "Müsahibə rəyi (temporary)"), text("p", item.interview_feedback));
+        row.append(feedback);
+      }
+      const linked = evaluations.get(item.evaluation_id);
+      if (linked) {
+        const cv = text("button", "Əlaqəli CV analizini aç (temporary)");
+        cv.type = "button";
+        cv.className = "btn btn-ghost";
+        cv.addEventListener("click", () => {
+          dialog.close();
+          openAnalysisFromCabinet({api: true, partial: true, id: String(linked.id)});
+        });
+        row.append(cv);
+      }
 
       const controls = document.createElement("div");
       controls.className = "field-row";
@@ -143,11 +163,43 @@
         status.textContent = updated.archived ? "Müraciət arxivləndi." : "Müraciət bərpa edildi.";
       }));
       if (!item.archived) controls.append(select, edit);
-      else controls.append(text("p", new Map(statuses).get(item.status) || item.status));
+      else controls.append(text("p", statusLabels.get(item.status) || item.status));
       controls.append(archive, remove);
       row.append(controls);
-      list.append(row);
+      return row;
+  }
+
+  function paint() {
+    list.replaceChildren();
+    board.replaceChildren();
+    const visible = visibleItems();
+    const grouped = new Map(statuses.map(([value]) => [value, []]));
+    for (const item of visible) grouped.get(item.status)?.push(item);
+    summary.replaceChildren(...[
+      ["Cəmi", visible.length],
+      ...statuses.map(([key, label]) => [label, grouped.get(key).length]),
+    ].map(([label, value]) => {
+      const entry = document.createElement("div");
+      entry.append(text("dt", label), text("dd", value));
+      return entry;
+    }));
+    exportButton.disabled = busy || !visible.length;
+    list.hidden = boardView.checked;
+    board.hidden = !boardView.checked;
+    if (boardView.checked) {
+      for (const [key, label] of statuses) {
+        if (filter.value && key !== filter.value) continue;
+        const lane = document.createElement("section");
+        lane.className = "applications-lane";
+        const cards = document.createElement("ul");
+        const group = grouped.get(key);
+        cards.append(...(group.length ? group.map(renderRow) : [text("li", "Uyğun müraciət tapılmadı.")]));
+        lane.append(text("h3", label), cards);
+        board.append(lane);
+      }
+      return;
     }
+    list.append(...visible.map(renderRow));
     if (!visible.length) {
       const empty = archiveView.checked ? "Arxivdə müraciət yoxdur." : "Hələ müraciət yoxdur.";
       list.append(text("li", search.value.trim() || filter.value ? "Uyğun müraciət tapılmadı." : empty));
@@ -166,11 +218,11 @@
     const selected = visibleItems();
     if (!selected.length) return;
     const translate = window.kmT || (value => value);
-    const headers = ["Şirkət", "Vəzifə", "Status", "Müraciət tarixi", "Növbəti addım", "Növbəti addımın tarixi", "Qeyd"];
-    const labels = new Map(statuses);
+    const headers = ["Şirkət", "Vəzifə", "Status", "Müraciət tarixi", "Növbəti addım", "Növbəti addımın tarixi",
+      "Qeyd", "Əlaqəli CV analizi", "Müsahibə rəyi"];
     const rows = [headers.map(translate), ...selected.map(item => [
-      item.company, item.position, translate(labels.get(item.status) || item.status),
-      item.applied_date, item.next_step, item.next_step_date, item.notes,
+      item.company, item.position, translate(statusLabels.get(item.status) || item.status),
+      item.applied_date, item.next_step, item.next_step_date, item.notes, item.evaluation_id, item.interview_feedback,
     ])];
     const csv = rows.map(row => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
     const url = URL.createObjectURL(new Blob(["\uFEFF", csv], {type: "text/csv;charset=utf-8"}));
@@ -189,7 +241,7 @@
     const current = view;
     const owner = apiUser?.id;
     const active = () => dialog.open && view === current && apiUser?.id === owner;
-    busy = control.disabled = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = true;
+    busy = control.disabled = submit.disabled = list.inert = board.inert = cancel.disabled = saveDuplicate.disabled = true;
     exportButton.disabled = true;
     status.textContent = "Yüklənir…";
     try {
@@ -202,7 +254,7 @@
       if (active()) status.textContent = error.message;
     } finally {
       if (active()) {
-        busy = control.disabled = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = false;
+        busy = control.disabled = submit.disabled = list.inert = board.inert = cancel.disabled = saveDuplicate.disabled = false;
         exportButton.disabled = !visibleItems().length;
       }
     }
@@ -215,8 +267,17 @@
     setEditor(null);
     add.open = false;
     dialog.showModal();
-    send(submit, () => api("/api/applications?include_archived=true"), (saved) => {
+    send(submit, () => Promise.all([
+      api("/api/applications?include_archived=true"),
+      api("/api/history?kind=evaluation").catch(() => null),
+    ]), ([saved, history]) => {
       items = saved;
+      evaluations = new Map((history || []).map(entry => [entry.id, entry]));
+      evaluationSelect.replaceChildren(new Option("CV analizi seçilməyib", ""), ...[...evaluations.values()].map(
+        entry => new Option((entry.title || entry.filename) + " · " + formatDate(entry.created_at), String(entry.id)),
+      ));
+      evaluationSelect.disabled = !history;
+      evaluationError.hidden = Boolean(history);
       add.open = items.length === 0;
       paint();
     });
@@ -225,19 +286,26 @@
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     ++view;
-    busy = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = false;
+    busy = submit.disabled = list.inert = board.inert = cancel.disabled = saveDuplicate.disabled = false;
     items = [];
+    evaluations.clear();
+    evaluationSelect.replaceChildren();
+    evaluationError.hidden = true;
     exportButton.disabled = true;
     setEditor(null);
     filter.value = "";
     archiveView.checked = false;
+    boardView.checked = false;
     search.value = "";
     sort.value = "newest";
     status.textContent = "";
     list.replaceChildren();
+    board.replaceChildren();
+    summary.replaceChildren();
   });
   filter.addEventListener("change", paint);
   archiveView.addEventListener("change", paint);
+  boardView.addEventListener("change", paint);
   sort.addEventListener("change", paint);
   search.addEventListener("input", paint);
   for (const field of [form.elements.company, form.elements.position]) {
@@ -267,6 +335,8 @@
     }
     if (!data.applied_date) delete data.applied_date;
     data.next_step_date ||= null;
+    if (evaluationSelect.disabled) delete data.evaluation_id;
+    else data.evaluation_id = data.evaluation_id ? Number(data.evaluation_id) : null;
     const endpoint = id ? "/api/applications/" + id : "/api/applications";
     send(event.submitter === saveDuplicate ? saveDuplicate : submit,
       () => sendJson(endpoint, data, id ? "PATCH" : "POST"), (saved) => {

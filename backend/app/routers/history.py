@@ -10,7 +10,7 @@ from app.db.database import get_db
 from app.db.db_models import AnalysisRecord
 from app.deps import get_client_id
 from app.models.schemas import HistoryDetail, HistoryItem, HistoryUpdate
-from app.services.history import MAX_PER_CLIENT, delete_analysis_cache, delete_roadmaps
+from app.services.history import MAX_PER_CLIENT, delete_analysis_cache, delete_roadmaps, unlink_deleted_evaluations
 
 router = APIRouter(prefix="/api/history", tags=["History"])
 
@@ -101,6 +101,7 @@ def _delete_owned(db: Session, client_id: str, ids: list[int], *, evaluations_on
 
     delete_roadmaps(db, client_id, ids)
     delete_analysis_cache(db, client_id, ids)
+    unlink_deleted_evaluations(db, client_id, ids)
     removed = db.scalars(delete(AnalysisRecord).where(*conditions).returning(AnalysisRecord.id)).all()
     if len(removed) != len(ids):
         db.rollback()
