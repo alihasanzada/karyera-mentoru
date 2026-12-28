@@ -21,6 +21,7 @@
   const summary = document.querySelector("#applications-summary");
   const evaluationSelect = document.querySelector("#application-evaluation");
   const evaluationError = document.querySelector("#application-evaluation-error");
+  const undo = document.querySelector("#application-undo");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
   const statusLabels = new Map(statuses);
   filter.replaceChildren(new Option("Hamısı", ""),
@@ -32,6 +33,24 @@
   let editing = null;
   let busy = false;
   let warnedKey = "";
+  let deletedId = null;
+  let undoTimer;
+
+  function clearUndo() {
+    clearTimeout(undoTimer);
+    deletedId = null;
+    undo.hidden = true;
+  }
+
+  undo.addEventListener("click", () => {
+    if (!deletedId || !apiUser || busy) return;
+    send(undo, () => sendJson("/api/applications/" + deletedId + "/undo-delete", {}), restored => {
+      clearUndo();
+      items = [restored, ...items];
+      paint();
+      status.textContent = "Müraciət bərpa edildi.";
+    });
+  });
 
   function resetDuplicateWarning() {
     warnedKey = "";
@@ -133,7 +152,7 @@
       remove.setAttribute("aria-label", item.position + " müraciətini sil");
       remove.addEventListener("click", () => {
         if (!confirmUi(item.position + " müraciəti silinsin?")) return;
-        send(remove, () => api("/api/applications/" + item.id, { method: "DELETE" }), () => {
+        send(remove, () => sendJson("/api/applications/" + item.id + "/trash", {}), ({undo_seconds}) => {
           items = items.filter((row) => row.id !== item.id);
           if (editing?.id === item.id) {
             setEditor(null);
@@ -141,6 +160,10 @@
           }
           paint();
           status.textContent = "Müraciət silindi.";
+          clearUndo();
+          deletedId = item.id;
+          undo.hidden = false;
+          undoTimer = setTimeout(clearUndo, undo_seconds * 1000);
         });
       });
       const edit = text("button", "Redaktə et");
@@ -302,6 +325,7 @@
     list.replaceChildren();
     board.replaceChildren();
     summary.replaceChildren();
+    clearUndo();
   });
   filter.addEventListener("change", paint);
   archiveView.addEventListener("change", paint);

@@ -1,10 +1,10 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, insert, literal, select, update
+from sqlalchemy import delete, func, insert, literal, select, update
 from sqlalchemy.orm import Session
 
-from app.db.database import get_db
+from app.db.database import SessionLocal, get_db
 from app.db.db_models import AnalysisRecord, ApplicationRecord, User
 from app.deps import current_user, get_client_id
 from app.models.schemas import (
@@ -17,6 +17,13 @@ from app.models.schemas import (
 router = APIRouter(prefix="/api/applications", tags=["Applications"])
 
 MAX_PER_CLIENT = 200
+UNDO_SECONDS = 15
+
+
+def purge_expired_trash() -> None:
+    deadline = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=UNDO_SECONDS)
+    with SessionLocal.begin() as db:
+        db.execute(delete(ApplicationRecord).where(ApplicationRecord.deleted_at <= deadline))
 
 
 def _out(r: ApplicationRecord) -> dict:
@@ -42,6 +49,7 @@ def _get_own(db: Session, client_id: str, application_id: int) -> ApplicationRec
         select(ApplicationRecord).where(
             ApplicationRecord.id == application_id,
             ApplicationRecord.client_id == client_id,
+            ApplicationRecord.deleted_at.is_(None),
         )
     )
     if record is None:
@@ -72,7 +80,9 @@ def list_applications(
     client_id: str = Depends(get_client_id),
     db: Session = Depends(get_db),
 ):
-    query = select(ApplicationRecord).where(ApplicationRecord.client_id == client_id)
+    query = select(ApplicationRecord).where(
+        ApplicationRecord.client_id == client_id, ApplicationRecord.deleted_at.is_(None),
+    )
     if status:
         query = query.where(ApplicationRecord.status == status)
     if not include_archived:
@@ -91,6 +101,10 @@ def create_application(
     if db.get_bind().dialect.name == "postgresql":
         # Concurrent inserts must count after acquiring the account's row lock.
         db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
+    db.execute(delete(ApplicationRecord).where(
+        ApplicationRecord.client_id == client_id,
+        ApplicationRecord.deleted_at <= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=UNDO_SECONDS),
+    ))
     count = (
         select(func.count())
         .select_from(ApplicationRecord)
@@ -149,3 +163,31 @@ def delete_application(
     db.delete(record)
     db.commit()
     return {"deleted": application_id}
+
+
+@router.post("/{application_id}/trash")
+def trash_application(application_id: int, client_id: str = Depends(get_client_id),
+                      db: Session = Depends(get_db)):
+    removed = db.scalar(update(ApplicationRecord).where(
+        ApplicationRecord.id == application_id, ApplicationRecord.client_id == client_id,
+        ApplicationRecord.deleted_at.is_(None),
+    ).values(deleted_at=datetime.now(timezone.utc).replace(tzinfo=None)).returning(ApplicationRecord.id))
+    if removed is None:
+        raise HTTPException(404, "Müraciət tapılmadı.")
+    db.commit()
+    return {"deleted": removed, "undo_seconds": UNDO_SECONDS}
+
+
+@router.post("/{application_id}/undo-delete", response_model=ApplicationOut)
+def undo_application_deletion(application_id: int, client_id: str = Depends(get_client_id),
+                              db: Session = Depends(get_db)):
+    deadline = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=UNDO_SECONDS)
+    record = db.scalar(update(ApplicationRecord).where(
+        ApplicationRecord.id == application_id, ApplicationRecord.client_id == client_id,
+        ApplicationRecord.deleted_at > deadline,
+    ).values(deleted_at=None).returning(ApplicationRecord))
+    if record is None:
+        raise HTTPException(404, "Müraciəti geri qaytarmaq mümkün olmadı.")
+    result = _out(record)
+    db.commit()
+    return result

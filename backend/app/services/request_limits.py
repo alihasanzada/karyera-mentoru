@@ -28,8 +28,10 @@ class BetaRequestLimits:
         if request.method == "POST":
             is_auth = path in AUTH_PATHS
             is_ai = path in AI_PATHS or path.startswith("/api/roadmap/")
-            if is_auth or is_ai:
-                key = ("auth" if is_auth else "ai", request.client.host if request.client else "unknown")
+            is_support = path == "/api/support"
+            if is_auth or is_ai or is_support:
+                category, limit = ("support", 5) if is_support else ("auth", 12) if is_auth else ("ai", 10)
+                key = (category, request.client.host if request.client else "unknown")
                 now = monotonic()
                 while self.windows and next(iter(self.windows.values()))[0] <= now:
                     self.windows.popitem(last=False)
@@ -38,7 +40,7 @@ class BetaRequestLimits:
                         return JSONResponse({"detail": "Server məşğuldur. Bir az sonra cəhd et."}, status_code=503)
                     self.windows[key] = (now + 60, 0)
                 deadline, count = self.windows[key]
-                if count >= (12 if is_auth else 10):
+                if count >= limit:
                     return JSONResponse({"detail": "Sorğu limiti doldu. Bir az sonra yenidən cəhd et."},
                                         status_code=429, headers={"Retry-After": str(max(1, int(deadline - now) + 1))})
                 self.windows[key] = (deadline, count + 1)

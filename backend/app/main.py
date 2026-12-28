@@ -1,9 +1,13 @@
 from contextlib import asynccontextmanager
+import asyncio
+import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import BASE_DIR, settings
 from app.db import db_models  # noqa: F401  (registers ORM tables on Base.metadata)
@@ -13,10 +17,22 @@ from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.db.session_migration import add_session_metadata
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
+from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap, usability
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
 from app.services.request_limits import BetaRequestLimits
+
+
+async def clean_application_trash(stop: asyncio.Event) -> None:
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(applications.purge_expired_trash)
+        except Exception:
+            logging.getLogger(__name__).warning("Application trash cleanup failed.")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=60)
+        except TimeoutError:
+            pass
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -30,9 +46,14 @@ async def lifespan(app: FastAPI):
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()
+    stop_cleanup = asyncio.Event()
+    cleanup = asyncio.create_task(clean_application_trash(stop_cleanup)) if engine.url.database != ":memory:" else None
     try:
         yield
     finally:
+        if cleanup:
+            stop_cleanup.set()
+            await cleanup
         await app.state.evaluations.close()
         await app.state.roadmaps.close()
 
@@ -82,6 +103,22 @@ app.include_router(applications.router)
 app.include_router(profile.router)
 app.include_router(mentor.router)
 app.include_router(chat.router)
+app.include_router(usability.router)
+
+
+@app.exception_handler(500)
+async def server_error(request: Request, _error: Exception):
+    if request.method in {"GET", "HEAD"} and not request.url.path.startswith("/api/") and "text/html" in request.headers.get("accept", ""):
+        return FileResponse(BASE_DIR / "dizayn" / "500.html", status_code=500, headers={"Cache-Control": "no-store"})
+    return JSONResponse({"detail": "Xəta baş verdi. Yenidən cəhd et."}, status_code=500,
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.exception_handler(404)
+async def not_found(request: Request, error: StarletteHTTPException):
+    if request.method in {"GET", "HEAD"} and not request.url.path.startswith("/api/") and "text/html" in request.headers.get("accept", ""):
+        return FileResponse(BASE_DIR / "dizayn" / "404.html", status_code=404)
+    return await http_exception_handler(request, error)
 
 
 @app.get("/health")

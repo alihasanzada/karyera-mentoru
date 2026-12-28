@@ -4070,6 +4070,67 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
   gap: .75rem;
 }
 
+.usability-notices > p {
+  margin-block: .5rem;
+}
+
+.usability-onboarding {
+  position: fixed;
+  inset-inline: 1rem;
+  bottom: 1rem;
+  max-width: 26rem;
+  z-index: 30;
+  padding: 1rem;
+  margin-inline: auto;
+}
+
+html[data-large-text] {
+  font-size: 112.5%;
+}
+
+html[data-reduce-motion] *,
+html[data-reduce-motion] *::before,
+html[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: .01ms !important;
+  transition-duration: .01ms !important;
+}
+
+html[data-reduce-motion] .hero-visual {
+  transform: none !important;
+}
+
+.site-error {
+  width: min(34rem, calc(100% - 2rem));
+  margin: 3rem auto;
+  padding: 1.5rem;
+}
+
+@media print {
+  html.print-analysis body > :not(main),
+  html.print-analysis main > :not(#cv-yoxla),
+  html.print-analysis #cv-yoxla > :not(:has(#result)):not(#result),
+  html.print-analysis #cv-yoxla :has(#result) > :not(:has(#result)):not(#result),
+  html.print-analysis #result button,
+  html.print-analysis #km-card {
+    display: none !important;
+  }
+  html.print-analysis {
+    color-scheme: light;
+    --text: #172036;
+    --muted: #394761;
+    --card: #fff;
+    --bg: #fff;
+  }
+  html.print-analysis #result {
+    background: #fff;
+    color: #172036;
+    box-shadow: none;
+    margin: 0;
+    border: none;
+  }
+}
+
 .applications-lane {
   min-width: 0;
 }

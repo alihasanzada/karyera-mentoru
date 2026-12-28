@@ -69,7 +69,8 @@ document.addEventListener("click", (event) => {
 window.matchMedia("(min-width: 1200px)").addEventListener("change", () => setMenu(false));
 
 // ===== Ümumi: ekrana girəndə animasiya =====
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const systemReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let reduceMotion = systemReducedMotion.matches;
 
 // Rəqəmi 0-dan hədəfə qədər sayaraq artır
 function countUp(element) {
@@ -243,9 +244,11 @@ async function api(path, options = {}, timeoutMs = 60000) {
         // Cavab JSON deyil — ümumi mesaj qalır
       }
       if (res.status === 401 && owner && epoch === accountEpoch && !path.startsWith("/api/auth/")) {
+        const returnToCabinet = location.hash === "#kabinet";
         clearAccountState();
         renderUser();
         updateView();
+        window.kmUsability?.sessionExpired(returnToCabinet);
       }
       const error = new ApiError(message, res.status, detail);
       error.retryAfter = Number(res.headers?.get("Retry-After"));
@@ -1837,6 +1840,7 @@ function fieldError(id, message) {
 // Header-i istifadəçiyə görə yenilə
 function renderUser() {
   const user = getCurrentUser();
+  window.kmUsability?.accountChanged(user);
 
   const cvAuthHint = document.querySelector("#cv-auth-hint");
   if (cvAuthHint) cvAuthHint.hidden = !apiMode || Boolean(user);
@@ -2127,13 +2131,18 @@ function updateView() {
 // API rejimi: kabinet açılanda tarixçəni və son analizin planını serverdən yenilə
 async function refreshApiCabinet() {
   const epoch = accountEpoch;
+  const retry = document.querySelector("#retry-history");
+  if (retry) retry.hidden = true;
   try {
     await loadApiHistory();
     if (epoch !== accountEpoch) return;
     const latest = apiHistory[0];
     if (latest && !roadmapWrites.has(latest.id)) await loadApiRoadmap(latest.id);
   } catch (error) {
-    if (epoch === accountEpoch) showToast(error.message, "error");
+    if (epoch === accountEpoch) {
+      if (retry) retry.hidden = false;
+      showToast(error.message, "error");
+    }
   }
   if (epoch === accountEpoch && !cabinet.hidden && apiUser) renderCabinet(apiUser);
 }
@@ -2567,6 +2576,7 @@ profileForm.addEventListener("submit", async (event) => {
   majorSelect.value = major;
   renderCabinet(user);
   showToast("Profil yadda saxlanıldı.", "success");
+  window.kmUsability?.profileSaved();
 });
 
 document.querySelector("#profile-suggest").addEventListener("click", async () => {
@@ -3077,7 +3087,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
 
   function updateParallax() {
     frame = null;
-    if (!canTrackMouse.matches) return;
+    if (reduceMotion || !canTrackMouse.matches) return;
     const rect = hero.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const x = (mouseX - rect.left) / rect.width;
@@ -3098,6 +3108,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
     visual.style.removeProperty("--rx");
     visual.style.removeProperty("--ry");
   }
+  document.addEventListener("km:motion", resetParallax);
 
   hero.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse" || !canTrackMouse.matches) return;

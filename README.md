@@ -66,6 +66,23 @@ The site and OTP can be checked independently of AI features. Set `GEMINI_API_KE
 only when you have an approved key for the cloud deployment. After deployment, test
 a synthetic account and OTP login, then redeploy and verify the account still works.
 
+## Support queue
+
+The support, bug report, and feedback forms write directly to the private
+`support_requests` table. They do not send outbound email. A designated
+operator with database access must review the queue and reply through an
+approved support address when the sender requested a reply. Do not treat form
+submission as delivery of an email or publish the queue.
+
+For triage, start with the metadata only:
+
+```sql
+SELECT id, kind, created_at FROM support_requests ORDER BY created_at DESC;
+```
+
+Read the message and optional callback address only for the request being
+handled. No public read or admin UI is provided.
+
 ## Tests
 ```bash
 cd backend && pytest -q

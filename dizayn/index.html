@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=tracker-1">
+  <link rel="stylesheet" href="css/style.css?v=usability-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -106,6 +106,10 @@
       </div>
     </div>
   </header>
+  <div class="container usability-notices" aria-live="polite">
+    <p id="offline-notice" class="demo-warning" hidden>İnternet bağlantısı yoxdur. (temporary)</p>
+    <p id="session-notice" class="demo-warning" hidden>Sessiyanın vaxtı bitmək üzrədir. (temporary)</p>
+  </div>
 
   <main>
     <!-- ===== Şəxsi kabinet (yalnız daxil olmuş istifadəçi üçün, #kabinet ünvanında) ===== -->
@@ -179,6 +183,7 @@
               <output id="history-selection-count" aria-label="Seçilən analizlərin sayı">0</output>
             </div>
             <p class="field-hint" id="cabinet-history-no-match" role="status" hidden>Uyğun analiz tapılmadı.</p>
+            <button class="btn btn-ghost" type="button" id="retry-history" hidden>Tarixçəni yenidən yüklə (temporary)</button>
             <div class="table-wrap" id="cabinet-table-wrap" tabindex="0" role="region" aria-label="CV analiz tarixçəsi">
               <table class="history-table cabinet-table">
                 <thead>
@@ -243,6 +248,7 @@
               <button type="button" id="profile-suggest" class="btn btn-ghost beta-only">Son CV-dən bacarıqları təklif et</button>
               <button type="submit" class="btn btn-primary btn-block">Yadda saxla</button>
             </form>
+            <button type="button" class="btn btn-ghost btn-block" id="preferences-open">Ayarlar (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
             <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (temporary)</button>
@@ -455,6 +461,7 @@
               <p class="result-meta" id="result-meta"></p>
             </div>
             <button type="button" class="btn btn-ghost" id="result-reset">Yeni CV yoxla</button>
+            <button type="button" class="btn btn-ghost" id="result-print">Nəticəni çap et (temporary)</button>
           </div>
 
           <!-- Yalnız real API nəticəsində: sahəyə uyğunluq çox aşağıdırsa -->
@@ -862,6 +869,8 @@
           <li><a href="#cv-yoxla">CV yoxla</a></li>
           <li><a href="#qiymetler">Qiymətlər</a></li>
           <li><a href="#faq">FAQ</a></li>
+          <li><button type="button" class="link-btn" id="help-open">Kömək mərkəzi (temporary)</button></li>
+          <li><button type="button" class="link-btn" id="support-open">Dəstək və rəy (temporary)</button></li>
           <li><a href="#terefdasliq">Tərəfdaşlıq</a></li>
         </ul>
       </nav>
@@ -916,6 +925,51 @@
       <button type="button" class="btn btn-ghost btn-block" id="logout-all" hidden>Bütün cihazlardan çıx</button>
       <button type="button" class="link-btn" id="back-to-login">Girişə qayıt</button>
     </form>
+  </dialog>
+
+  <dialog class="modal" id="help-modal" aria-labelledby="help-title">
+    <div class="modal-head"><h2 class="modal-title" id="help-title">Kömək mərkəzi (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <div class="auth-form">
+      <details open><summary>CV analizinə başlamaq</summary><p>Hesabına daxil ol, 5 MB-dək PDF yüklə, ixtisas seç və emala razılıq ver. Nəticəni şəxsi kabinetdə yenidən aça bilərsən.</p><a href="#cv-yoxla" data-usability-link>CV yoxla</a></details>
+      <details><summary>Hesaba və məlumata nəzarət</summary><p>Şifrənin bərpası giriş pəncərəsindədir. Aktiv sessiyalar və məlumat ixracı şəxsi kabinetdədir.</p><a href="legal.html#privacy">Məxfilik siyasəti</a></details>
+      <details><summary>Klaviatura qısayolları</summary><p>Alt+Shift+C CV yoxlamasını, Alt+Shift+H kömək mərkəzini açır.</p></details>
+    </div>
+  </dialog>
+
+  <aside class="card usability-onboarding" id="usability-onboarding" hidden aria-labelledby="onboarding-heading">
+    <h2 id="onboarding-heading">İlk addımlar (temporary)</h2>
+    <p>İxtisasını seç, CV-ni yüklə və nəticəni şəxsi kabinetdə aç. İnkişaf planı növbəti addımları göstərir.</p>
+    <a class="btn btn-primary" href="#cv-yoxla">CV yoxla</a>
+    <button type="button" class="btn btn-ghost" id="onboarding-dismiss">Bağla</button>
+  </aside>
+
+  <dialog class="modal" id="support-modal" aria-labelledby="support-title">
+    <div class="modal-head"><h2 class="modal-title" id="support-title">Dəstək və rəy (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <form class="auth-form" id="support-form">
+      <label>Mövzu<select class="input" name="kind"><option value="support">Dəstəyə müraciət</option><option value="bug">Xəta bildir</option><option value="feedback">Rəy göndər</option></select></label>
+      <label>E-poçt <input class="input" type="email" autocomplete="email" name="email" maxlength="254" required></label>
+      <label>Mesaj <textarea class="input" name="message" required minlength="8" maxlength="2000" rows="4"></textarea></label>
+      <p class="field-hint">Şifrə, giriş kodu və CV məlumatlarını paylaşma.</p>
+      <p class="form-notice" id="support-status" role="status"></p>
+      <button type="submit" class="btn btn-primary">Göndər</button>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="preferences-modal" aria-labelledby="preferences-title">
+    <div class="modal-head"><h2 class="modal-title" id="preferences-title">Ayarlar (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <form class="auth-form" id="preferences-form">
+      <label>Dil <select class="input" name="language"><option value="az">Azərbaycan dili</option><option value="en">English</option><option value="ru">Русский</option></select></label>
+      <label>Görünüş <select class="input" name="theme"><option value="system">Cihazın ayarına uyğun</option><option value="light">İşıqlı</option><option value="dark">Qaranlıq</option></select></label>
+      <label><input type="checkbox" name="large_text"> Mətni böyüt</label>
+      <label><input type="checkbox" name="reduce_motion"> Animasiyanı azalt</label>
+      <p class="form-notice" id="preferences-status" role="status"></p>
+      <button type="submit" class="btn btn-primary">Yadda saxla</button>
+    </form>
+    <div class="field-row">
+      <button type="button" class="btn btn-ghost" data-settings-target="account-security">Şifrə və təhlükəsizlik</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-sessions">Aktiv sessiyalar (temporary)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-export">Məlumatlarımı endir (temporary)</button>
+    </div>
   </dialog>
 
   <dialog class="modal" id="history-delete-modal" aria-labelledby="history-delete-title" aria-describedby="history-delete-warning">
@@ -1129,6 +1183,7 @@
     </section>
     <button type="button" class="btn btn-ghost" id="applications-export" disabled>Görünən müraciətləri CSV kimi endir (temporary)</button>
     <p id="applications-status" role="status"></p>
+    <button type="button" class="btn btn-ghost" id="application-undo" hidden>Silinməni geri qaytar (temporary)</button>
     <ul id="applications-list"></ul>
     <div class="applications-board" id="applications-board" hidden></div>
   </dialog>
@@ -1184,12 +1239,13 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=i18n-1"></script>
+  <script src="js/script.js?v=usability-1"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js"></script>
-  <script src="js/applications.js?v=tracker-1"></script>
+  <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=tracker-1"></script>
+  <script src="js/i18n-data.js?v=usability-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
+  <script src="js/usability.js"></script>
 </body>
 </html>
