@@ -3,7 +3,7 @@
   const dialog = document.querySelector("#applications-modal");
   const form = document.querySelector("#application-form");
   const add = document.querySelector("#application-add");
-  const submit = form.querySelector("button[type=submit]");
+  const submit = form.querySelector(".btn-primary[type=submit]");
   const list = document.querySelector("#applications-list");
   const status = document.querySelector("#applications-status");
   const filter = document.querySelector("#applications-filter");
@@ -13,6 +13,9 @@
   const title = document.querySelector("#application-form-title");
   const exportButton = document.querySelector("#applications-export");
   const archiveView = document.querySelector("#applications-archive-view");
+  const duplicateWarning = document.querySelector("#application-duplicate");
+  const duplicateMessage = document.querySelector("#application-duplicate-message");
+  const saveDuplicate = document.querySelector("#application-save-duplicate");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
@@ -21,10 +24,18 @@
   let view = 0;
   let editing = null;
   let busy = false;
+  let warnedKey = "";
+
+  function resetDuplicateWarning() {
+    warnedKey = "";
+    duplicateWarning.hidden = true;
+    duplicateMessage.textContent = "";
+  }
 
   function setEditor(item) {
     editing = item;
     form.reset();
+    resetDuplicateWarning();
     form.elements.applied_date.required = Boolean(item);
     if (item) {
       for (const field of ["company", "position", "status", "applied_date", "next_step", "next_step_date", "notes"]) {
@@ -42,6 +53,11 @@
 
   function normalize(value) {
     return value.normalize("NFC").toLocaleLowerCase("az");
+  }
+
+  function applicationKey({company, position}) {
+    const keyPart = value => normalize(value.trim().replace(/\s+/gu, " ")).replaceAll("ı", "i");
+    return JSON.stringify([keyPart(company), keyPart(position)]);
   }
 
   function text(tag, value) {
@@ -173,7 +189,7 @@
     const current = view;
     const owner = apiUser?.id;
     const active = () => dialog.open && view === current && apiUser?.id === owner;
-    busy = control.disabled = submit.disabled = list.inert = cancel.disabled = true;
+    busy = control.disabled = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = true;
     exportButton.disabled = true;
     status.textContent = "Yüklənir…";
     try {
@@ -186,7 +202,7 @@
       if (active()) status.textContent = error.message;
     } finally {
       if (active()) {
-        busy = control.disabled = submit.disabled = list.inert = cancel.disabled = false;
+        busy = control.disabled = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = false;
         exportButton.disabled = !visibleItems().length;
       }
     }
@@ -209,7 +225,7 @@
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     ++view;
-    busy = submit.disabled = list.inert = cancel.disabled = false;
+    busy = submit.disabled = list.inert = cancel.disabled = saveDuplicate.disabled = false;
     items = [];
     exportButton.disabled = true;
     setEditor(null);
@@ -224,6 +240,9 @@
   archiveView.addEventListener("change", paint);
   sort.addEventListener("change", paint);
   search.addEventListener("input", paint);
+  for (const field of [form.elements.company, form.elements.position]) {
+    field.addEventListener("input", resetDuplicateWarning);
+  }
   cancel.addEventListener("click", () => {
     setEditor(null);
     add.open = false;
@@ -231,13 +250,26 @@
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (submit.disabled) return;
+    if (!apiUser || !dialog.open || busy || submit.disabled) return;
     const data = Object.fromEntries(new FormData(form));
     const id = editing?.id;
+    const key = applicationKey(data);
+    const matches = editing && applicationKey(editing) === key ? [] :
+      items.filter(item => item.id !== id && applicationKey(item) === key);
+    if (matches.length && (event.submitter !== saveDuplicate || key !== warnedKey)) {
+      warnedKey = key;
+      duplicateMessage.textContent = matches.every(item => item.archived)
+        ? "Bu şirkət və vəzifə üzrə müraciət arxivdə var. (temporary)"
+        : "Bu şirkət və vəzifə üzrə müraciət artıq siyahıda var. (temporary)";
+      duplicateWarning.hidden = false;
+      saveDuplicate.focus();
+      return;
+    }
     if (!data.applied_date) delete data.applied_date;
     data.next_step_date ||= null;
     const endpoint = id ? "/api/applications/" + id : "/api/applications";
-    send(submit, () => sendJson(endpoint, data, id ? "PATCH" : "POST"), (saved) => {
+    send(event.submitter === saveDuplicate ? saveDuplicate : submit,
+      () => sendJson(endpoint, data, id ? "PATCH" : "POST"), (saved) => {
       items = id ? items.map((row) => row.id === id ? saved : row) : [saved, ...items];
       if (!id) {
         filter.value = "";

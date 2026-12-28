@@ -149,3 +149,36 @@ test("tracker moves applications between active and archive views", async () => 
   node("#applications-archive-view").listeners.change();
   assert.equal(list.children[0].children[0].textContent, record.position);
 });
+
+test("tracker warns for an archived match and requires a fresh explicit override after edits", async () => {
+  const archived = {...record, company: "İnkişaf ASC", archived: true};
+  const {node, form, requests} = await setup([archived]);
+  const submit = (submitter) => form.listeners.submit({preventDefault() {}, submitter});
+  const company = form.elements.company;
+  company.value = "  İNKİŞAF   ASC  ";
+  form.elements.position.value = "ANALİTİK";
+  submit(node("#submit"));
+  assert.equal(requests.length, 0);
+  assert.match(node("#application-duplicate-message").textContent, /arxivdə/);
+  assert.equal(node("#application-duplicate").hidden, false);
+  company.value = "İnkişaf ASC";
+  company.listeners.input();
+  assert.equal(node("#application-duplicate").hidden, true);
+  submit(node("#application-save-duplicate"));
+  assert.equal(requests.length, 0);
+  submit(node("#application-save-duplicate"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].method, "POST");
+});
+
+test("tracker lets someone edit a pre-existing duplicate without re-confirming unchanged names", async () => {
+  const {node, form, requests, list} = await setup([record, {...record, id: 8}]);
+  list.children[0].children.at(-1).children.find(button => button.textContent === "Redaktə et").listeners.click();
+  form.elements.notes.value = "Updated notes";
+  form.listeners.submit({preventDefault() {}, submitter: node("#submit")});
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].url, "/api/applications/8");
+  assert.equal(node("#application-duplicate").hidden, true);
+});
