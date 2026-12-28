@@ -1176,6 +1176,11 @@ async function generateApiPlan(analysis) {
 }
 
 async function renderApiPlan(analysis) {
+  if (analysis.private) {
+    planMessage("Şəxsi analiz üçün inkişaf planı saxlanmır.");
+    updatePlanProgress(0, 0);
+    return;
+  }
   const days = analysis.planDays;
   segments.forEach((btn) => {
     btn.setAttribute("aria-pressed", String(Number(btn.dataset.days) === days));
@@ -1525,20 +1530,26 @@ async function runApiAnalysis(file, fieldId) {
   stopApiEvaluation = stopLoader;
 
   try {
+    const privateMode = Boolean(document.querySelector("#cv-private")?.checked);
     const form = new FormData();
     form.append("file", file);
     form.append("field_id", fieldId);
     form.append("consent", "true");
+    if (privateMode) form.append("private_mode", "true");
     const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
 
     if (epoch !== accountEpoch) return;
     const entry = fromEvaluation(data, data.evaluation_id);
-    apiHistory = [entry, ...apiHistory.filter((item) => item.id !== entry.id)];
-    apiRoadmaps.delete(entry.id);
+    entry.private = privateMode;
+    if (!privateMode) {
+      apiHistory = [entry, ...apiHistory.filter((item) => item.id !== entry.id)];
+      apiRoadmaps.delete(entry.id);
+    }
     presentAnalysis(entry);
-    showToast("Analiz hazırdır!", "success");
+    showToast(privateMode ? "Şəxsi analiz hazırdır. Nəticə saxlanmadı." : "Analiz hazırdır!", "success");
     result.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
     result.focus({ preventScroll: true });
+    if (privateMode) return;
 
     // Tarixçəni yenilə (4-cü tab və kabinet üçün)
     historyRead = null; // A read started before this write can contain an earlier snapshot.
@@ -2010,6 +2021,8 @@ document.addEventListener("click", (event) => {
 });
 
 function clearAccountState() {
+  const privacy = document.querySelector("#privacy-modal");
+  if (privacy?.open) privacy.close();
   const applications = document.querySelector("#applications-modal");
   if (applications.open) applications.close();
   const sessions = document.querySelector("#sessions-modal");
@@ -2041,6 +2054,7 @@ function clearAccountState() {
   analyzeBtn.disabled = false;
   analyzeBtn.textContent = "Analiz et";
   document.querySelector("#cv-consent").checked = false;
+  document.querySelector("#cv-private").checked = false;
   result.hidden = true;
   currentAnalysis = null;
 }
@@ -2827,7 +2841,7 @@ async function sendQuestion(text) {
   try {
     const reply = await sendJson("/api/mentor", {
       question,
-      evaluation_id: currentAnalysis ? Number(currentAnalysis.id) : null,
+      evaluation_id: currentAnalysis && !currentAnalysis.private ? Number(currentAnalysis.id) : null,
     }, "POST", 180000);
     if (version !== chatVersion) return;
     status.remove();

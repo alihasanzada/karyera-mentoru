@@ -17,18 +17,26 @@ from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.db.session_migration import add_session_metadata
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap, usability
+from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, privacy, profile, roadmap, usability
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
+from app.services.privacy import purge_expired_history
 from app.services.request_limits import BetaRequestLimits
 
 
-async def clean_application_trash(stop: asyncio.Event) -> None:
+async def maintain_retained_data(stop: asyncio.Event) -> None:
+    minutes = 0
     while not stop.is_set():
         try:
             await asyncio.to_thread(applications.purge_expired_trash)
         except Exception:
             logging.getLogger(__name__).warning("Application trash cleanup failed.")
+        if minutes % 60 == 0:
+            try:
+                await asyncio.to_thread(purge_expired_history)
+            except Exception:
+                logging.getLogger(__name__).warning("CV retention cleanup failed.")
+        minutes += 1
         try:
             await asyncio.wait_for(stop.wait(), timeout=60)
         except TimeoutError:
@@ -47,7 +55,7 @@ async def lifespan(app: FastAPI):
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()
     stop_cleanup = asyncio.Event()
-    cleanup = asyncio.create_task(clean_application_trash(stop_cleanup)) if engine.url.database != ":memory:" else None
+    cleanup = asyncio.create_task(maintain_retained_data(stop_cleanup)) if engine.url.database != ":memory:" else None
     try:
         yield
     finally:
@@ -104,6 +112,7 @@ app.include_router(profile.router)
 app.include_router(mentor.router)
 app.include_router(chat.router)
 app.include_router(usability.router)
+app.include_router(privacy.router)
 
 
 @app.exception_handler(500)

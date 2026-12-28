@@ -249,6 +249,7 @@
               <button type="submit" class="btn btn-primary btn-block">Yadda saxla</button>
             </form>
             <button type="button" class="btn btn-ghost btn-block" id="preferences-open">Ayarlar (temporary)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="privacy-open">Məxfilik və məlumatlar (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
             <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (temporary)</button>
@@ -442,6 +443,11 @@
             <input type="checkbox" id="cv-consent" aria-describedby="cv-privacy-note">
             CV mətninin analiz üçün Gemini-yə göndərilməsinə razıyam.
           </label>
+          <label class="check cv-processing beta-only">
+            <input type="checkbox" id="cv-private" aria-describedby="cv-private-hint">
+            Şəxsi analiz (temporary)
+          </label>
+          <p class="form-note beta-only" id="cv-private-hint">Nəticə tarixçədə və analiz keşində saxlanmır. Analiz üçün mətn Gemini-yə göndərilir.</p>
           <button type="submit" class="btn btn-primary btn-block" id="analyze-btn">Analiz Et</button>
           <p class="form-note" id="cv-privacy-note">Demo rejim: fayl serverə və AI-yə göndərilmir, analiz nümayiş üçündür. Fayl adı və nəticə yalnız bu brauzerin yaddaşında qalır.</p>
 
@@ -969,7 +975,40 @@
       <button type="button" class="btn btn-ghost" data-settings-target="account-security">Şifrə və təhlükəsizlik</button>
       <button type="button" class="btn btn-ghost" data-settings-target="account-sessions">Aktiv sessiyalar (temporary)</button>
       <button type="button" class="btn btn-ghost" data-settings-target="account-export">Məlumatlarımı endir (temporary)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="privacy-open">Məxfilik və məlumatlar (temporary)</button>
     </div>
+  </dialog>
+
+  <dialog class="modal" id="privacy-modal" aria-labelledby="privacy-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="privacy-title">Məxfilik və məlumatlar (temporary)</h2>
+      <button class="modal-close" id="privacy-close" type="button" aria-label="Bağla">×</button>
+    </div>
+    <form class="auth-form" id="privacy-settings">
+      <label><input type="checkbox" name="allow_cv_processing"> CV emalına icazə ver</label>
+      <p class="field-hint">Bu ayar gələcək sorğuları idarə edir. Hər yükləmə üçün ayrıca razılıq tələb olunur.</p>
+      <label><input type="checkbox" name="mask_contacts"> CV-də əlaqə məlumatlarını maskala</label>
+      <p class="field-hint">E-poçt, tanınan Azərbaycan telefon nömrələri və profildəki tam ad maskalanır. Digər şəxsi məlumatları əvvəlcədən sənəddən çıxar.</p>
+      <label>CV analizlərinin saxlanma müddəti
+        <select class="input" name="retention_days">
+          <option value="">Vaxt məhdudiyyəti yoxdur (son 50 analiz)</option>
+          <option value="7">7 gün</option><option value="30">30 gün</option><option value="90">90 gün</option>
+        </select>
+      </label>
+      <p class="field-hint">Müddəti keçən analizlər və onlara bağlı planlar silinir.</p>
+      <button class="btn btn-primary" type="submit">Yadda saxla</button>
+    </form>
+    <form class="auth-form" id="privacy-delete">
+      <fieldset>
+        <legend>Məlumat növlərini sil</legend>
+        <label class="field"><span><input type="checkbox" name="categories" value="analyses"> CV analizləri və bağlı inkişaf planları</span></label>
+        <label class="field"><span><input type="checkbox" name="categories" value="mentor"> AI Mentor yazışmaları</span></label>
+        <label class="field"><span><input type="checkbox" name="categories" value="applications"> İş müraciətləri və arxiv</span></label>
+      </fieldset>
+      <p class="field-hint">Seçilən məlumatlar hesabdan silinir. Xarici xidmətdəki məlumatlar bu əməliyyata daxil deyil.</p>
+      <button class="btn btn-ghost" type="submit">Seçilən məlumatları sil</button>
+    </form>
+    <p class="form-notice" id="privacy-status" role="status"></p>
   </dialog>
 
   <dialog class="modal" id="history-delete-modal" aria-labelledby="history-delete-title" aria-describedby="history-delete-warning">
@@ -1239,13 +1278,14 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=usability-1"></script>
+  <script src="js/script.js?v=privacy-1"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=usability-1"></script>
+  <script src="js/i18n-data.js?v=privacy-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
+  <script src="js/privacy.js"></script>
 </body>
 </html>

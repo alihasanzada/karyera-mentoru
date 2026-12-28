@@ -139,3 +139,13 @@ class SupportRequest(Base):
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     message: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class PrivacyPreferences(Base):
+    __tablename__ = "privacy_preferences"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    allow_cv_processing: Mapped[bool] = mapped_column(default=True)
+    mask_contacts: Mapped[bool] = mapped_column(default=False)
+    retention_days: Mapped[int | None] = mapped_column(nullable=True)
+    revision: Mapped[int] = mapped_column(default=0)

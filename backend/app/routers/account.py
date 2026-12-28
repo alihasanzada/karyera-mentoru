@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, RoadmapCompletion, RoadmapRecord, User, UserPreferences
+from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, User, UserPreferences
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.history import _item as analysis_metadata
@@ -84,12 +84,17 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
         ApplicationRecord.deleted_at.is_(None),
     ).order_by(ApplicationRecord.id)).all()
     preferences = db.get(UserPreferences, user.id)
+    privacy = db.get(PrivacyPreferences, user.id)
 
     data = {
         "version": 1,
         "account": {"email": user.email, "created_at": user.created_at.isoformat() + "Z"},
         "profile": load_profile(db, user.id).model_dump(mode="json"),
         "preferences": json.loads(preferences.value_json) if preferences else None,
+        "privacy": None if privacy is None else {
+            "allow_cv_processing": privacy.allow_cv_processing, "mask_contacts": privacy.mask_contacts,
+            "retention_days": privacy.retention_days,
+        },
         "analyses": [
             {**analysis_metadata(row), "consent_version": row.consent_version, "result": json.loads(row.result_json)}
             for row in analyses

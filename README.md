@@ -66,6 +66,19 @@ The site and OTP can be checked independently of AI features. Set `GEMINI_API_KE
 only when you have an approved key for the cloud deployment. After deployment, test
 a synthetic account and OTP login, then redeploy and verify the account still works.
 
+## CV privacy
+
+The redesigned CV form offers a private run. Its result bypasses the analysis
+history and result cache. CV text is still processed by Gemini after per-upload
+consent. The account privacy panel can block future CV requests, mask email
+addresses, recognized Azerbaijani phone numbers and the account profile's full
+name, or enforce a 7-, 30-, or 90-day retention window. Masking is limited to
+these patterns and is not general anonymization.
+
+Saving a retention limit deletes older results immediately. The running
+application checks for new expirations hourly. Deleting selected account data
+does not delete information from external services or close the account.
+
 ## Support queue
 
 The support, bug report, and feedback forms write directly to the private

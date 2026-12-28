@@ -7,6 +7,7 @@ from app.models.schemas import FieldInfo, MatchResponse
 from app.routers.cv import CV_CONSENT_VERSION, read_pdf, require_cv_consent
 from app.services.history import save_record
 from app.services.matcher import list_fields, match_cv
+from app.services.privacy import ensure_current_policy, mask_contacts, start_cv
 
 router = APIRouter(prefix="/api/match", tags=["Match"])
 
@@ -25,8 +26,15 @@ async def match_endpoint(
     db: Session = Depends(get_db),
 ):
     require_cv_consent(consent)
+    user_id = int(client_id.removeprefix("user-"))
+    policy = start_cv(db, user_id)
     text, pages = await read_pdf(file, field_id=field_id)
+    ensure_current_policy(db, user_id, policy, writing=False)
+    if policy.mask:
+        text = mask_contacts(db, user_id, text)
+    db.rollback()
     result = await match_cv(text, field_id, file.filename, pages)
+    ensure_current_policy(db, user_id, policy, writing=True)
     save_record(db, client_id, "match", file.filename, result,
                 field_id=field_id, score=result.match_score, consent_version=CV_CONSENT_VERSION)
     return result

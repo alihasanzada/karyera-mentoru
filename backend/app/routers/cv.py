@@ -9,6 +9,7 @@ from app.models.schemas import AnalyzeResponse, UploadResponse
 from app.services.ai_analyzer import analyze_cv
 from app.services.matcher import ROLES
 from app.services.pdf_parser import PDFParseError, extract_text_from_pdf
+from app.services.privacy import ensure_current_policy, mask_contacts, start_cv
 
 router = APIRouter(prefix="/api/cv", tags=["CV"])
 
@@ -47,9 +48,13 @@ async def read_pdf(file: UploadFile, *, field_id: str | None = None) -> tuple[st
 
 
 @router.post("/upload", response_model=UploadResponse)
-async def upload_cv(file: UploadFile = File(...), consent: bool = Form(False), client_id: str = Depends(get_client_id)):
+async def upload_cv(file: UploadFile = File(...), consent: bool = Form(False), client_id: str = Depends(get_client_id),
+                    db: Session = Depends(get_db)):
     require_cv_consent(consent)
+    user_id = int(client_id.removeprefix("user-"))
+    policy = start_cv(db, user_id)
     text, pages = await read_pdf(file)
+    ensure_current_policy(db, user_id, policy, writing=False)
     return UploadResponse(
         filename=file.filename, pages=pages, characters=len(text), text=text
     )
@@ -63,8 +68,15 @@ async def analyze_cv_endpoint(
     db: Session = Depends(get_db),
 ):
     require_cv_consent(consent)
+    user_id = int(client_id.removeprefix("user-"))
+    policy = start_cv(db, user_id)
     text, pages = await read_pdf(file)
+    ensure_current_policy(db, user_id, policy, writing=False)
+    if policy.mask:
+        text = mask_contacts(db, user_id, text)
+    db.rollback()
     analysis = await analyze_cv(text)
+    ensure_current_policy(db, user_id, policy, writing=True)
     result = AnalyzeResponse(filename=file.filename, pages=pages, analysis=analysis)
     save_record(db, client_id, "cv", file.filename, result, score=analysis.cv_score, consent_version=CV_CONSENT_VERSION)
     return result

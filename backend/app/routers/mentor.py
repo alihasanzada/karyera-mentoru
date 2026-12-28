@@ -10,6 +10,7 @@ from app.routers.profile import load_profile
 from app.routers.roadmap import load_evaluation, load_saved_roadmap
 from app.services.ai_analyzer import define_task, encode_context, generate_structured
 from app.services.matcher import ROLES
+from app.services.privacy import ensure_current_policy, policy_for
 
 router = APIRouter(prefix="/api/mentor", tags=["Mentor"])
 MENTOR = define_task("mentor", "mentor.txt", MentorReply)
@@ -37,6 +38,7 @@ def clear_history(user: User = Depends(current_user), db: Session = Depends(get_
 @router.post("", response_model=MentorReply)
 async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
     user_id = user.id
+    policy = policy_for(db, user_id)
     profile = load_profile(db, user_id)
     client_id = f"user-{user_id}"
     evaluation_id = payload.evaluation_id
@@ -95,6 +97,7 @@ async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user),
         "question": payload.question,
     })
     reply = await generate_structured(MENTOR, contents)
+    ensure_current_policy(db, user_id, policy, writing=True)
     db.add(MentorMessage(user_id=user_id, question=payload.question, answer=reply.answer))
     db.commit()
     return reply
