@@ -89,7 +89,7 @@
       remove.type = "button";
       remove.setAttribute("aria-label", item.position + " müraciətini sil");
       remove.addEventListener("click", () => {
-        if (!confirm(item.position + " müraciəti silinsin?")) return;
+        if (!confirmUi(item.position + " müraciəti silinsin?")) return;
         send(remove, () => api("/api/applications/" + item.id, { method: "DELETE" }), () => {
           items = items.filter((row) => row.id !== item.id);
           if (editing?.id === item.id) {

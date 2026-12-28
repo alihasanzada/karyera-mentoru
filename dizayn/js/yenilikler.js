@@ -220,7 +220,7 @@
   }
 
   function shareText(d) {
-    var major = d.major ? " (" + d.major + ")" : "";
+    var major = d.major ? " (" + T(d.major) + ")" : "";
     var lang = window.kmLang ? window.kmLang() : "az";
     if (lang === "en") return "My CV score: " + d.score + "/100" + major + ". I checked my CV with Karyera Mentoru — check yours:";
     if (lang === "ru") return "Мой балл резюме: " + d.score + "/100" + major + ". Я проверил(а) резюме в Karyera Mentoru — проверь и своё:";

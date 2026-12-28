@@ -136,7 +136,7 @@
   };
   byId("clear-mentor-history").onclick = async event => {
     if (chatBusy) return showToast("Mentorun cavabını gözlə.", "error");
-    if (!confirm("Bütün AI Mentor yazışmaları silinsin? Bu əməliyyatı geri qaytarmaq olmur.")) return;
+    if (!confirmUi("Bütün AI Mentor yazışmaları silinsin? Bu əməliyyatı geri qaytarmaq olmur.")) return;
     const button = event.currentTarget;
     const version = chatVersion;
     button.disabled = chatBusy = true;
@@ -155,7 +155,7 @@
   byId("security-close").onclick = () => { if (!pending) modal.close(); };
   byId("back-to-login").onclick = () => { if (!pending) returnToLogin(""); };
   byId("logout-all").onclick = () => {
-    if (!pending && confirm("Bu cihaz daxil olmaqla bütün cihazlardan çıxılsın?")) perform("logout");
+    if (!pending && confirmUi("Bu cihaz daxil olmaqla bütün cihazlardan çıxılsın?")) perform("logout");
   };
   resend.onclick = () => perform("request");
   form.onsubmit = event => {

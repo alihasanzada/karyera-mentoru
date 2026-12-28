@@ -288,6 +288,10 @@ function validationMessage(err) {
   return `${name} düzgün doldurulmayıb.`;
 }
 
+function confirmUi(message) {
+  return window.confirm(window.kmT ? window.kmT(message) : message);
+}
+
 function sendJson(path, body, method = "POST", timeoutMs) {
   return api(path, {
     method,
@@ -2447,7 +2451,7 @@ function renderCabinetHistory(entries) {
       remove.textContent = "Sil";
       remove.setAttribute("aria-label", `${entry.file}: analizi sil`);
       remove.addEventListener("click", async () => {
-        if (!window.confirm("Analiz və ona bağlı yol xəritəsi silinsin? Bu əməliyyat geri qaytarılmır.")) return;
+        if (!confirmUi("Analiz və ona bağlı yol xəritəsi silinsin? Bu əməliyyat geri qaytarılmır.")) return;
         const epoch = accountEpoch;
         remove.disabled = true;
         viewBtn.disabled = true;
