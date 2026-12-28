@@ -7,6 +7,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import BASE_DIR, settings
 from app.db import db_models  # noqa: F401  (registers ORM tables on Base.metadata)
+from app.db.application_migration import add_application_archive
 from app.db.database import Base, engine
 from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
@@ -25,6 +26,7 @@ async def lifespan(app: FastAPI):
         backfill_design_profiles(engine)
     backfill_analysis_privacy(engine)
     add_session_metadata(engine)
+    add_application_archive(engine)
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()

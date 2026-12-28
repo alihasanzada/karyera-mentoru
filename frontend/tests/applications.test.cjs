@@ -12,7 +12,7 @@ const record = {
 
 function element(tag = "") {
   return {
-    tag, children: [], listeners: {}, value: "", textContent: "",
+    tag, children: [], listeners: {}, value: "", textContent: "", checked: false,
     append(...nodes) { this.children.push(...nodes); },
     replaceChildren(...nodes) { this.children = nodes; },
     addEventListener(name, listener) { this.listeners[name] = listener; },
@@ -128,4 +128,24 @@ test("tracker exports filtered rows in displayed order and guards formula-like t
   assert.equal(node("#applications-export").disabled, true);
   node("#applications-export").listeners.click();
   assert.equal(downloads.length, 1);
+});
+
+test("tracker moves applications between active and archive views", async () => {
+  const {node, list, requests} = await setup([record]);
+  const action = (name) => list.children[0].children.at(-1).children.find(button => button.textContent === name);
+  action("Arxivlə (temporary)").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[0].url, "/api/applications/7");
+  assert.equal(requests[0].method, "PATCH");
+  assert.equal(requests[0].data.archived, true);
+  assert.match(list.children[0].textContent, /Hələ müraciət yoxdur/);
+  node("#applications-archive-view").checked = true;
+  node("#applications-archive-view").listeners.change();
+  action("Bərpa et (temporary)").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(requests[1].data.archived, false);
+  assert.match(list.children[0].textContent, /Arxivdə müraciət yoxdur/);
+  node("#applications-archive-view").checked = false;
+  node("#applications-archive-view").listeners.change();
+  assert.equal(list.children[0].children[0].textContent, record.position);
 });

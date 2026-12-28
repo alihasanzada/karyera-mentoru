@@ -12,6 +12,7 @@
   const cancel = document.querySelector("#application-cancel");
   const title = document.querySelector("#application-form-title");
   const exportButton = document.querySelector("#applications-export");
+  const archiveView = document.querySelector("#applications-archive-view");
   const statuses = [...form.elements.status.options].map((option) => [option.value, option.text]);
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
@@ -52,7 +53,8 @@
   function visibleItems() {
     const query = normalize(search.value.trim());
     const factor = sort.value === "oldest" ? 1 : -1;
-    return items.filter(item => (!filter.value || item.status === filter.value)
+    return items.filter(item => Boolean(item.archived) === archiveView.checked
+      && (!filter.value || item.status === filter.value)
       && (!query || [item.company, item.position].some(value => normalize(value).includes(query))))
       .sort((a, b) => factor * (a.applied_date.localeCompare(b.applied_date) || a.id - b.id));
   }
@@ -109,11 +111,31 @@
       edit.className = "btn btn-ghost";
       edit.type = "button";
       edit.addEventListener("click", () => setEditor(item));
-      controls.append(select, edit, remove);
+      const archive = text("button", item.archived ? "Bərpa et (temporary)" : "Arxivlə (temporary)");
+      archive.className = "btn btn-ghost";
+      archive.type = "button";
+      archive.addEventListener("click", () => send(archive, () => sendJson(
+        "/api/applications/" + item.id, {archived: !item.archived}, "PATCH",
+      ), (updated) => {
+        items = items.map(row => row.id === updated.id ? updated : row);
+        if (editing?.id === updated.id) {
+          setEditor(null);
+          add.open = false;
+        }
+        paint();
+        archiveView.focus();
+        status.textContent = updated.archived ? "Müraciət arxivləndi." : "Müraciət bərpa edildi.";
+      }));
+      if (!item.archived) controls.append(select, edit);
+      else controls.append(text("p", new Map(statuses).get(item.status) || item.status));
+      controls.append(archive, remove);
       row.append(controls);
       list.append(row);
     }
-    if (!visible.length) list.append(text("li", search.value.trim() || filter.value ? "Uyğun müraciət tapılmadı." : "Hələ müraciət yoxdur."));
+    if (!visible.length) {
+      const empty = archiveView.checked ? "Arxivdə müraciət yoxdur." : "Hələ müraciət yoxdur.";
+      list.append(text("li", search.value.trim() || filter.value ? "Uyğun müraciət tapılmadı." : empty));
+    }
   }
 
   function csvCell(value) {
@@ -177,7 +199,7 @@
     setEditor(null);
     add.open = false;
     dialog.showModal();
-    send(submit, () => api("/api/applications"), (saved) => {
+    send(submit, () => api("/api/applications?include_archived=true"), (saved) => {
       items = saved;
       add.open = items.length === 0;
       paint();
@@ -192,12 +214,14 @@
     exportButton.disabled = true;
     setEditor(null);
     filter.value = "";
+    archiveView.checked = false;
     search.value = "";
     sort.value = "newest";
     status.textContent = "";
     list.replaceChildren();
   });
   filter.addEventListener("change", paint);
+  archiveView.addEventListener("change", paint);
   sort.addEventListener("change", paint);
   search.addEventListener("input", paint);
   cancel.addEventListener("click", () => {
@@ -218,6 +242,7 @@
       if (!id) {
         filter.value = "";
         search.value = "";
+        archiveView.checked = false;
       }
       setEditor(null);
       add.open = false;

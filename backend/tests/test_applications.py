@@ -2,12 +2,13 @@ from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from auth_helpers import verify_login
 
 from app.db.database import Base, get_db
+from app.db.application_migration import add_application_archive
 from app.main import app
 from app.routers import applications
 
@@ -180,3 +181,40 @@ def test_per_client_limit(clients, monkeypatch):
     assert _create(a).status_code == 201
     assert _create(a).status_code == 400
     assert _create(b).status_code == 201
+
+
+def test_archive_and_restore_preserve_application_and_account_isolation(clients):
+    owner, other, anonymous = clients
+    record = _create(owner, notes="Keep interview notes", status="interview", next_step_date="2026-12-30").json()
+    path = f"/api/applications/{record['id']}"
+    assert record["archived"] is False
+    assert anonymous.patch(path, json={"archived": True}).status_code == 401
+    assert other.patch(path, json={"archived": True}).status_code == 404
+    for invalid in (None, "true", 1):
+        assert owner.patch(path, json={"archived": invalid}).status_code == 422
+    archived = owner.patch(path, json={"archived": True})
+    assert archived.status_code == 200
+    assert archived.json()["archived"] is True
+    assert owner.get("/api/applications").json() == []
+    assert other.get("/api/applications?include_archived=true").json() == []
+    assert owner.get("/api/applications?include_archived=true&status=interview").json() == [archived.json()]
+    restored = owner.patch(path, json={"archived": False})
+    assert restored.status_code == 200
+    assert restored.json()["archived"] is False
+    assert owner.get("/api/applications").json() == [restored.json()]
+    for key in ("id", "company", "position", "status", "notes", "next_step_date", "created_at"):
+        assert restored.json()[key] == record[key]
+
+
+def test_archive_migration_preserves_existing_applications():
+    engine = create_engine("sqlite://")
+    try:
+        with engine.begin() as conn:
+            conn.execute(text("CREATE TABLE applications (id INTEGER PRIMARY KEY, notes TEXT)"))
+            conn.execute(text("INSERT INTO applications VALUES (1, 'Existing notes')"))
+        add_application_archive(engine)
+        add_application_archive(engine)
+        with engine.connect() as conn:
+            assert conn.execute(text("SELECT id, notes, archived_at FROM applications")).one() == (1, "Existing notes", None)
+    finally:
+        engine.dispose()

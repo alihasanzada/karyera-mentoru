@@ -29,6 +29,7 @@ def _out(r: ApplicationRecord) -> dict:
         notes=r.notes,
         next_step=r.next_step,
         next_step_date=r.next_step_date,
+        archived=r.archived_at is not None,
         created_at=r.created_at.isoformat() + "Z",  # UTC
         updated_at=r.updated_at.isoformat() + "Z",
     )
@@ -49,12 +50,15 @@ def _get_own(db: Session, client_id: str, application_id: int) -> ApplicationRec
 @router.get("", response_model=list[ApplicationOut])
 def list_applications(
     status: ApplicationStatus | None = Query(None, description="Filter by status"),
+    include_archived: bool = Query(False, description="Include archived applications"),
     client_id: str = Depends(get_client_id),
     db: Session = Depends(get_db),
 ):
     query = select(ApplicationRecord).where(ApplicationRecord.client_id == client_id)
     if status:
         query = query.where(ApplicationRecord.status == status)
+    if not include_archived:
+        query = query.where(ApplicationRecord.archived_at.is_(None))
     rows = db.scalars(query.order_by(ApplicationRecord.id.desc()).limit(MAX_PER_CLIENT)).all()
     return [_out(r) for r in rows]
 
@@ -103,7 +107,11 @@ def update_application(
     db: Session = Depends(get_db),
 ):
     record = _get_own(db, client_id, application_id)
-    for field, value in payload.model_dump(exclude_unset=True).items():
+    changes = payload.model_dump(exclude_unset=True)
+    archived = changes.pop("archived", None)
+    if archived is not None and archived != (record.archived_at is not None):
+        record.archived_at = datetime.now(timezone.utc).replace(tzinfo=None) if archived else None
+    for field, value in changes.items():
         setattr(record, field, value)
     db.commit()
     db.refresh(record)

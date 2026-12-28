@@ -305,6 +305,7 @@ class ApplicationUpdate(BaseModel):
     notes: str | None = Field(default=None, max_length=2000)
     next_step: str | None = Field(default=None, max_length=255)
     next_step_date: date | None = None
+    archived: StrictBool = False
 
     @model_validator(mode="after")
     def _reject_null_for_required(self):
@@ -323,6 +324,7 @@ class ApplicationOut(BaseModel):
     notes: str
     next_step: str
     next_step_date: date | None = None
+    archived: bool = False
     created_at: str
     updated_at: str
 
