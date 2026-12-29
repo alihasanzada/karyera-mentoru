@@ -1007,6 +1007,50 @@ section[id] {
   display: none;
 }
 
+#roadmap-workspace details {
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+#roadmap-workspace summary {
+  cursor: pointer;
+}
+
+#roadmap-workspace .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#roadmap-workspace :is(.input, .btn) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#roadmap-workspace .btn {
+  white-space: normal;
+}
+
+.roadmap-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.roadmap-tools .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.roadmap-print-frame {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  inset: auto 0 0 auto;
+}
+
 .plan-task-meta {
   display: block;
   margin-top: 2px;

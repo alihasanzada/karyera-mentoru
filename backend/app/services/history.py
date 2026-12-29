@@ -2,7 +2,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.db.db_models import AnalysisRecord, ApplicationRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, User
+from app.db.db_models import AnalysisRecord, ApplicationRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User
 
 MAX_PER_CLIENT = 50
 
@@ -23,6 +23,7 @@ def delete_roadmaps(db: Session, client_id: str, evaluation_ids: list[int]) -> N
         RoadmapRecord.client_id == client_id, RoadmapRecord.evaluation_id.in_(evaluation_ids),
     )
     db.execute(delete(RoadmapCompletion).where(RoadmapCompletion.roadmap_id.in_(plans)))
+    db.execute(delete(RoadmapWorkspaceRecord).where(RoadmapWorkspaceRecord.roadmap_id.in_(plans)))
     db.execute(delete(RoadmapRecord).where(RoadmapRecord.id.in_(plans)))
 
 

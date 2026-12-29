@@ -38,6 +38,12 @@ class RoadmapRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
+class RoadmapWorkspaceRecord(Base):
+    __tablename__ = "roadmap_workspaces"
+    roadmap_id: Mapped[int] = mapped_column(ForeignKey("roadmaps.id", ondelete="CASCADE"), primary_key=True)
+    state_json: Mapped[str] = mapped_column(Text)
+
+
 class EvaluationCache(Base):
     __tablename__ = "evaluation_cache"
 

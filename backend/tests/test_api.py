@@ -14,9 +14,9 @@ from sqlalchemy.pool import StaticPool
 from auth_helpers import verify_login
 
 from app.db.database import Base, get_db
-from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, UserProfile
+from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, SupportRequest, UserProfile
 from app.main import app
-from app.models.schemas import EvaluationLLMOutput, MatchResponse, MentorReply, RoadmapLLMOutput
+from app.models.schemas import EvaluationLLMOutput, MatchResponse, MentorReply, RoadmapLLMOutput, SkillCheck
 from app.routers import cv, evaluate, mentor, roadmap
 from app.services import ai_analyzer, history
 from app.services.evaluator import assemble_evaluation
@@ -183,7 +183,10 @@ def test_roadmap_reset_and_regeneration_preserve_plan_until_success(api, evaluat
     for _ in range(2):
         response = client.delete(f"{base}/progress", cookies=owner)
         assert response.status_code == 200
-        assert response.json() == {**original, "completed_task_ids": []}
+        body = response.json()
+        assert body["roadmap"] == original["roadmap"]
+        assert body["completed_task_ids"] == []
+        assert not any(task["completed"] for task in body["workspace"]["tasks"])
     assert client.delete(f"{legacy}/progress", cookies=owner).json()["format"] == "legacy_weekly"
     assert client.post(f"{legacy}/regenerate", cookies=owner).status_code == 409
     assert client.put(task, cookies=owner, json={"completed": True}).status_code == 200
@@ -226,6 +229,89 @@ def test_roadmap_regeneration_rejects_new_progress_and_disabled_consent(api, eva
     }).status_code == 200
     assert client.post(f"{base}/regenerate", cookies=owner).status_code == 403
     generator.assert_awaited_once()
+
+
+def test_roadmap_workspace_tasks_schedule_bookmarks_and_catalog(api, evaluation):
+    client, factory = api
+    owner = signup(client, "workspace-owner@example.com")
+    other = signup(client, "workspace-other@example.com")
+    evaluation.match.required_skills = [SkillCheck(skill="Python", status="missing", evidence="")]
+    payload = plan_payload("day", (1, 8, 15))
+    payload["gaps"] = [{
+        "skill": "Python", "why_it_matters": "Practice",
+        "resources": [{"title": "Python Tutorial", "provider": "Python", "search_query": "Python official tutorial",
+                       "kind": "docs", "cost": "free"}],
+    }]
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "workspace.pdf", evaluation)
+        db.add(RoadmapRecord(client_id="user-1", evaluation_id=identifier, llm_json=json.dumps(payload)))
+        db.commit()
+
+    base = f"/api/roadmap/{identifier}"
+    endpoint = f"{base}/workspace"
+    initial = client.get(base, cookies=owner).json()["workspace"]
+    current = initial
+
+    def change(kind, **data):
+        nonlocal current
+        response = client.put(endpoint, cookies=owner, json={"kind": kind, "revision": current["revision"], **data})
+        assert response.status_code == 200, response.text
+        current = response.json()["workspace"]
+
+    content = {"title": "My task", "details": "Practice", "note": "Private note", "day": 1, "minutes": 30}
+    assert client.put(endpoint, cookies=other, json={"kind": "add", "task": content, "revision": 0}).status_code == 404
+    change("add", task=content)
+    custom = next(task for task in current["tasks"] if task["custom"])
+    assert client.put(endpoint, cookies=owner, json={"kind": "add", "task": content, "revision": 0}).status_code == 409
+    change("edit", id="foundation-0", task={**content, "title": "Edited task"})
+    change("skip", id="interview-0", skipped=True)
+    change("schedule", schedule={"start_date": "2026-12-30", "daily_minutes": 30})
+    change("redistribute", from_day=2)
+    days = {task["id"]: task["day"] for task in current["tasks"]}
+    assert days["foundation-0"] == 2 and days[custom["id"]] == 3 and days["practice-0"] == 8
+    resource_id = initial["resources"][0]["id"]
+    change("bookmark", id=resource_id, bookmarked=True)
+    change("report", id=resource_id, reason="outdated")
+    change("report", id=resource_id, reason="outdated")
+    assert current["resources"][0]["bookmarked"] and current["resources"][0]["reported"]
+
+    change("pause", paused=True)
+    assert client.put(f"{base}/tasks/{custom['id']}", cookies=owner, json={"completed": True}).status_code == 409
+    change("pause", paused=False)
+    for task_id in ("foundation-0", "practice-0", custom["id"]):
+        assert client.put(f"{base}/tasks/{task_id}", cookies=owner, json={"completed": True}).status_code == 200
+    assert client.get("/api/roadmap/catalog", cookies=owner).json() == [
+        {"evaluation_id": identifier, "title": "workspace.pdf", "paused": False, "completed": True},
+    ]
+    assert client.get("/api/roadmap/catalog", cookies=other).json() == []
+    persisted = client.get(base, cookies=owner).json()["workspace"]
+    assert next(task for task in persisted["tasks"] if task["id"] == custom["id"])["note"] == "Private note"
+    exported = client.get("/api/account/export", cookies=owner).json()
+    assert exported["roadmaps"][0]["workspace"]["edits"][custom["id"]]["note"] == "Private note"
+    with factory() as db:
+        reports = db.scalars(select(SupportRequest)).all()
+        assert len(reports) == 1 and "Python Tutorial" in reports[0].message and reports[0].email is None
+    assert client.delete(f"/api/history/{identifier}", cookies=owner).status_code == 200
+    with factory() as db:
+        assert not db.scalars(select(RoadmapWorkspaceRecord)).all()
+
+
+def test_roadmap_workspace_redistribution_overflow_preserves_schedule(api, evaluation):
+    client, factory = api
+    owner = signup(client, "workspace-capacity@example.com")
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "capacity.pdf", evaluation)
+        db.add(RoadmapRecord(client_id="user-1", evaluation_id=identifier, llm_json=json.dumps(plan_payload("day", (1, 8, 15)))))
+        db.commit()
+    base = f"/api/roadmap/{identifier}"
+    endpoint = f"{base}/workspace"
+    before = client.put(endpoint, cookies=owner, json={
+        "kind": "schedule", "revision": 0, "schedule": {"start_date": "2026-12-30", "daily_minutes": 15},
+    })
+    assert before.status_code == 200
+    rejected = client.put(endpoint, cookies=owner, json={"kind": "redistribute", "revision": 1, "from_day": 21})
+    assert rejected.status_code == 409
+    assert client.get(base, cookies=owner).json() == before.json()
 
 
 def test_roadmap_requires_an_owned_evaluation_record(api, evaluation):

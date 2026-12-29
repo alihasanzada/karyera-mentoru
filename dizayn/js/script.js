@@ -1170,6 +1170,7 @@ async function writeApiPlan(analysis, action, message) {
     roadmapReads.delete(analysis.id);
     apiRoadmaps.set(analysis.id, roadmap);
     if (message) showToast(message, "success");
+    return roadmap;
   } catch (error) {
     if (epoch === accountEpoch) {
       if (error.status === 409 || error.status === 404) apiRoadmaps.delete(analysis.id);
@@ -1201,7 +1202,7 @@ planRegenerate.addEventListener("click", () => {
   const analysis = currentAnalysis;
   const roadmap = analysis?.api && apiRoadmaps.get(analysis.id);
   if (!roadmap?.generated || roadmap.format === "legacy_weekly" || roadmapWrites.has(analysis.id) ||
-      !confirmUi("AI yeni plan hazırlasın? Uğurlu olduqda mövcud plan və irəliləyiş əvəz olunacaq.")) return;
+      !confirmUi("AI yeni plan hazırlasın? Uğurlu olduqda tapşırıqlar, qeydlər, əlfəcinlər və irəliləyiş sıfırlanacaq.")) return;
   writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}/regenerate`, {method: "POST"}, 180000),
     "Yeni plan hazırdır!");
 });
@@ -1246,7 +1247,11 @@ async function renderApiPlan(analysis) {
   planReset.disabled = writing || !roadmap.completed_task_ids?.length;
   planRegenerate.hidden = legacy;
   planRegenerate.disabled = writing;
-  planActionStatus.textContent = writing ? "Plan yenilənir…" : "";
+  const workspace = roadmap.workspace;
+  planActionStatus.textContent = writing ? "Plan yenilənir…" : workspace?.paused ? "Plan dayandırılıb." : "";
+  const manage = document.querySelector("#roadmap-workspace-open");
+  manage.hidden = !workspace;
+  manage.disabled = writing;
   document.querySelector(".segmented").hidden = legacy;
 
   // Plan hələ yaradılmayıb — AI ilə yaratmaq düyməsi
@@ -1297,14 +1302,17 @@ async function renderApiPlan(analysis) {
     planDaysEl.append(heading, goal);
     // Tapşırıqları günlərə qruplaşdır
     const byDay = new Map();
-    phase.tasks.forEach((task, index) => {
+    const [first, last] = phase.days.split("-").map(Number);
+    const tasks = workspace
+      ? workspace.tasks.filter(task => task.day >= first && task.day <= last).map(task => ({task, id: task.id}))
+      : phase.tasks.map((task, index) => ({task, id: `${phase.key}-${index}`}));
+    tasks.forEach(({task, id}) => {
       const period = legacy ? task.week : task.day;
       if (!byDay.has(period)) byDay.set(period, []);
-      byDay.get(period).push({ task, id: `${phase.key}-${index}` });
+      byDay.get(period).push({ task, id });
     });
 
     if (!legacy) {
-      const [first, last] = phase.days.split("-").map(Number);
       for (let d = first; d <= last; d++) if (!byDay.has(d)) byDay.set(d, []);
     }
     [...byDay.keys()].sort((a, b) => a - b).forEach((dayNumber) => {
@@ -1323,22 +1331,24 @@ async function renderApiPlan(analysis) {
         list.appendChild(rest);
       }
       byDay.get(dayNumber).forEach(({ task, id }) => {
-        total += 1;
-        if (checked.has(id)) done += 1;
+        if (!task.skipped) {
+          total += 1;
+          if (checked.has(id)) done += 1;
+        }
         const li = document.createElement("li");
         const label = document.createElement("label");
         label.className = "plan-task";
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = checked.has(id);
-        box.disabled = writing;
+        box.disabled = writing || Boolean(workspace?.paused || task.skipped);
         box.dataset.task = id;
         const span = document.createElement("span");
-        span.textContent = `${task.title} — ${task.details}`;
+        span.textContent = task.details ? `${task.title} — ${task.details}` : task.title;
         const meta = document.createElement("small");
         meta.className = "plan-task-meta";
-        meta.textContent = `Nəticə: ${task.deliverable}`;
-        span.appendChild(meta);
+        meta.textContent = task.skipped ? "Keçilib" : task.custom ? "Şəxsi tapşırıq" : `Nəticə: ${task.deliverable}`;
+        if (task.skipped || task.custom || task.deliverable) span.appendChild(meta);
         label.append(box, span);
         li.appendChild(label);
         list.appendChild(li);
@@ -1349,6 +1359,7 @@ async function renderApiPlan(analysis) {
   });
 
   updatePlanProgress(total, done);
+  window.kmAutoReschedule?.(analysis, workspace);
 }
 
 function renderPlan(analysis) {
@@ -1499,7 +1510,9 @@ function planStats(entry) {
   if (entry.api) {
     const roadmap = apiRoadmaps.get(entry.id);
     if (!roadmap || !roadmap.generated) return { days: 21, done: 0, total: 0, percent: null };
-    const ids = roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
+    const ids = roadmap.workspace
+      ? roadmap.workspace.tasks.filter(task => !task.skipped).map(task => task.id)
+      : roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
     const done = readApiPlanState(entry).filter((id) => ids.includes(id)).length;
     return { days: roadmap.format === "legacy_weekly" ? 90 : 21, done, total: ids.length, percent: ids.length ? Math.round((done / ids.length) * 100) : 0 };
   }
@@ -2050,6 +2063,10 @@ document.addEventListener("click", (event) => {
 });
 
 function clearAccountState() {
+  for (const name of ["roadmap-workspace", "roadmap-library"]) {
+    const dialog = document.getElementById(name);
+    if (dialog?.open) dialog.close();
+  }
   const privacy = document.querySelector("#privacy-modal");
   if (privacy?.open) privacy.close();
   const applications = document.querySelector("#applications-modal");

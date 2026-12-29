@@ -2,6 +2,7 @@ from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints, model_validator
+from app.models.roadmap_workspace import WorkspaceView
 
 
 class UploadResponse(BaseModel):
@@ -238,6 +239,7 @@ class RoadmapResponse(BaseModel):
     roadmap: list[RoadmapPhaseResult]
     format: Literal["daily", "legacy_weekly"] = "daily"
     completed_task_ids: list[str] = Field(default_factory=list)
+    workspace: WorkspaceView | None = None
 
 
 class CompletionUpdate(BaseModel):

@@ -9,7 +9,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, User, UserPreferences
+from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.history import _item as analysis_metadata
@@ -76,7 +76,10 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
         RoadmapRecord.client_id == client_id,
     ).order_by(RoadmapRecord.id)).all()
     completions: dict[int, list[str]] = {}
+    roadmaps_workspace = {}
     if roadmaps:
+        roadmaps_workspace = dict(db.execute(select(RoadmapWorkspaceRecord.roadmap_id, RoadmapWorkspaceRecord.state_json)
+                                     .where(RoadmapWorkspaceRecord.roadmap_id.in_([plan.id for plan in roadmaps]))).all())
         for roadmap_id, task_id in db.execute(select(
             RoadmapCompletion.roadmap_id, RoadmapCompletion.task_id,
         ).join(RoadmapRecord, RoadmapRecord.id == RoadmapCompletion.roadmap_id).where(
@@ -109,7 +112,8 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
         ],
         "roadmaps": [
             {"id": row.id, "evaluation_id": row.evaluation_id, "created_at": row.created_at.isoformat() + "Z",
-             "plan": json.loads(row.llm_json), "completed_task_ids": completions.get(row.id, [])}
+             "plan": json.loads(row.llm_json), "completed_task_ids": completions.get(row.id, []),
+             "workspace": json.loads(roadmaps_workspace[row.id]) if row.id in roadmaps_workspace else None}
             for row in roadmaps
         ],
         "mentor_conversations": [

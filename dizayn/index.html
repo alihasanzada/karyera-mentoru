@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=roadmap-actions-1">
+  <link rel="stylesheet" href="css/style.css?v=roadmap-workspace-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -185,6 +185,7 @@
               <p class="field-hint" id="history-compare-hint">Müqayisə üçün iki analiz seç.</p>
             </div>
             <p class="field-hint" id="cabinet-history-no-match" role="status" hidden>Uyğun analiz tapılmadı.</p>
+            <button class="btn btn-ghost" id="roadmap-library-open" type="button">Saxlanmış planlar (temporary)</button>
             <button class="btn btn-ghost" type="button" id="retry-history" hidden>Tarixçəni yenidən yüklə (temporary)</button>
             <div class="table-wrap" id="cabinet-table-wrap" tabindex="0" role="region" aria-label="CV analiz tarixçəsi">
               <table class="history-table cabinet-table">
@@ -603,6 +604,7 @@
             </div>
 
             <div id="plan-actions" hidden>
+              <button type="button" class="btn btn-ghost" id="roadmap-workspace-open" hidden>Planı idarə et (temporary)</button>
               <button type="button" class="btn btn-ghost" id="plan-reset">İrəliləyişi sıfırla (temporary)</button>
               <button type="button" class="btn btn-ghost" id="plan-regenerate">Planı yenidən yarat (temporary)</button>
               <p class="field-hint" id="plan-action-status" role="status"></p>
@@ -1029,6 +1031,63 @@
     <button type="button" class="btn btn-primary" id="history-delete-confirm">Seçilənləri sil</button>
   </dialog>
 
+  <dialog class="modal applications-modal" id="roadmap-workspace" aria-labelledby="roadmap-workspace-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="roadmap-workspace-title">Planı idarə et (temporary)</h2>
+      <button type="button" class="modal-close" data-roadmap-close aria-label="Bağla">×</button>
+    </div>
+    <p class="form-note" id="roadmap-workspace-status" role="status"></p>
+    <div class="roadmap-tools">
+      <button type="button" class="btn btn-ghost" id="roadmap-pause">Planı dayandır</button>
+      <button type="button" class="btn btn-ghost" id="roadmap-pdf">Planı PDF kimi saxla</button>
+    </div>
+    <details open>
+      <summary>Tapşırıq və şəxsi qeyd</summary>
+      <form id="roadmap-task-form" class="auth-form">
+        <label>Tapşırıq<select class="input" name="task"></select></label>
+        <label>Tapşırığın adı<input class="input" name="title" maxlength="120" required></label>
+        <label>Təsvir<textarea class="input" name="details" maxlength="1000" rows="2"></textarea></label>
+        <label>Şəxsi qeyd<textarea class="input" name="note" maxlength="1000" rows="2"></textarea></label>
+        <label>Planın günü<input class="input" type="number" name="day" min="1" max="21" required></label>
+        <label>Tapşırığın müddəti (dəqiqə)<input class="input" type="number" name="minutes" min="5" max="480" required></label>
+        <div class="roadmap-tools">
+          <button class="btn btn-primary" type="submit">Yadda saxla</button>
+          <button class="btn btn-ghost" type="button" id="roadmap-skip" hidden>Tapşırığı keç</button>
+        </div>
+      </form>
+    </details>
+    <details>
+      <summary>Təqvim və gündəlik vaxt</summary>
+      <form id="roadmap-schedule-form" class="auth-form">
+        <label>Planın başlanğıc tarixi<input class="input" type="date" name="start_date" min="2000-01-01" max="2099-12-31" required></label>
+        <label>Gündəlik vaxt (dəqiqə)<input class="input" type="number" name="daily_minutes" min="5" max="480" required></label>
+        <label><input type="checkbox" name="auto_redistribute"> Planı açanda vaxtı keçmiş tapşırıqları yenidən bölüşdür</label>
+        <button class="btn btn-primary" type="submit">Təqvimi saxla</button>
+      </form>
+      <p class="field-hint">Vaxtı keçmiş tapşırıqlar seçilən gündən etibarən boş vaxta yerləşdirilir.</p>
+      <form id="roadmap-redistribute-form" class="auth-form">
+        <label>Yenidən bölüşdürmənin başlanğıc günü<input class="input" type="number" name="from_day" min="1" max="21" required></label>
+        <button class="btn btn-ghost" type="submit">Yarımçıq tapşırıqları yenidən bölüşdür</button>
+      </form>
+      <ol class="account-sessions-list" id="roadmap-calendar"></ol>
+    </details>
+    <details>
+      <summary>Öyrənmə resursları və əlfəcinlər</summary>
+      <label><input id="roadmap-bookmarks-only" type="checkbox"> Yalnız əlfəcinlər</label>
+      <ul class="account-sessions-list" id="roadmap-resources"></ul>
+    </details>
+  </dialog>
+
+  <dialog class="modal applications-modal" id="roadmap-library" aria-labelledby="roadmap-library-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="roadmap-library-title">Saxlanmış planlar (temporary)</h2>
+      <button type="button" class="modal-close" data-roadmap-close aria-label="Bağla">×</button>
+    </div>
+    <p class="form-note" id="roadmap-library-status" role="status"></p>
+    <h3>Davam edən planlar</h3><ul class="account-sessions-list" id="roadmap-current-list"></ul>
+    <h3>Tamamlanmış planlar</h3><ul class="account-sessions-list" id="roadmap-completed-list"></ul>
+  </dialog>
+
   <dialog class="modal" id="history-compare-modal" aria-labelledby="history-compare-title">
     <div class="modal-head">
       <h2 class="modal-title" id="history-compare-title">CV analizlərinin müqayisəsi (temporary)</h2>
@@ -1309,12 +1368,13 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=roadmap-actions-1"></script>
+  <script src="js/script.js?v=roadmap-workspace-1"></script>
+  <script src="js/roadmap-workspace.js"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js?v=login-activity-1"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=roadmap-actions-1"></script>
+  <script src="js/i18n-data.js?v=roadmap-workspace-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
   <script src="js/privacy.js"></script>
