@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=mentor-conversations-1">
+  <link rel="stylesheet" href="css/style.css?v=account-identity-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -225,7 +225,7 @@
               <div class="field">
                 <label class="field-label" for="profile-email">E-poçt</label>
                 <input type="email" id="profile-email" class="input" readonly aria-describedby="profile-email-hint">
-                <p class="field-hint" id="profile-email-hint">E-poçt hesabın açarıdır, dəyişdirilə bilməz.</p>
+                <p class="field-hint" id="profile-email-hint">E-poçt ünvanını hesab ayarlarında dəyişə bilərsən.</p>
               </div>
               <div class="field">
                 <label class="field-label" for="profile-major">İxtisas</label>
@@ -254,6 +254,7 @@
             <button type="button" class="btn btn-ghost btn-block" id="preferences-open">Ayarlar (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="privacy-open">Məxfilik və məlumatlar (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
+            <button type="button" class="btn btn-ghost btn-block" id="account-identity-open">Hesab məlumatları (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (temporary)</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-sessions">Aktiv sessiyalar (temporary)</button>
@@ -997,6 +998,7 @@
     </form>
     <div class="field-row">
       <button type="button" class="btn btn-ghost" data-settings-target="account-security">Şifrə və təhlükəsizlik</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-identity-open">Hesab məlumatları (temporary)</button>
       <button type="button" class="btn btn-ghost" data-settings-target="account-sessions">Aktiv sessiyalar (temporary)</button>
       <button type="button" class="btn btn-ghost" data-settings-target="account-export">Məlumatlarımı endir (temporary)</button>
       <button type="button" class="btn btn-ghost" data-settings-target="privacy-open">Məxfilik və məlumatlar (temporary)</button>
@@ -1044,6 +1046,107 @@
     <ul class="account-sessions-list" id="history-delete-list"></ul>
     <p class="form-error" id="history-delete-error" role="alert"></p>
     <button type="button" class="btn btn-primary" id="history-delete-confirm">Seçilənləri sil</button>
+  </dialog>
+
+  <dialog class="modal" id="signup-verification" aria-labelledby="signup-verification-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="signup-verification-title">Qeydiyyatı təsdiqlə (temporary)</h2>
+      <button type="button" class="modal-close" id="signup-verification-close" aria-label="Bağla">×</button>
+    </div>
+    <p class="form-note">E-poçta göndərilən altırəqəmli kodu daxil et.</p>
+    <p class="form-note" id="signup-destination"></p>
+    <form class="auth-form" id="signup-verification-form">
+      <label>Təsdiq kodu<input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+      <button type="submit" class="btn btn-primary">Qeydiyyatı tamamla</button>
+      <button type="button" class="btn btn-ghost" id="signup-resend">Yeni kod göndər</button>
+      <p class="form-note" id="signup-verification-status" role="status"></p>
+    </form>
+  </dialog>
+
+  <dialog class="modal applications-modal" id="account-identity" aria-labelledby="account-identity-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="account-identity-title">Hesab məlumatları (temporary)</h2>
+      <button type="button" class="modal-close" id="account-identity-close" aria-label="Bağla">×</button>
+    </div>
+    <p class="form-note" id="account-identity-status" role="status"></p>
+    <details open>
+      <summary>Profil şəkli</summary>
+      <div class="account-avatar-preview">
+        <img id="account-avatar-preview" alt="Profil şəkli" width="72" height="72" hidden>
+        <button type="button" class="btn btn-ghost" id="account-avatar-remove" hidden>Şəkli sil</button>
+      </div>
+      <form id="account-avatar-form" class="auth-form">
+        <label>Şəkil faylı<input class="input" type="file" name="photo" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" required></label>
+        <p class="field-hint">JPEG, PNG və ya WebP, maksimum 2 MB.</p>
+        <button class="btn btn-ghost" type="submit">Şəkli saxla</button>
+      </form>
+    </details>
+    <details>
+      <summary>E-poçtu dəyiş</summary>
+      <form id="account-email-request" class="auth-form">
+        <label>Yeni e-poçt<input class="input" type="email" name="email" autocomplete="email" required></label>
+        <label>Cari şifrə<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn btn-ghost" type="submit">Yeni ünvana kod göndər</button>
+      </form>
+      <form id="account-email-verify" class="auth-form" hidden>
+        <label>Yeni ünvanın təsdiq kodu<input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required></label>
+        <p class="field-hint">Dəyişiklikdən sonra yeni ünvanla yenidən daxil olmalısan.</p>
+        <button class="btn btn-primary" type="submit">E-poçtu təsdiqlə</button>
+      </form>
+    </details>
+    <details id="account-google-settings" hidden>
+      <summary>Google hesabı</summary>
+      <form id="account-google-form" class="auth-form">
+        <label>Cari şifrə<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn btn-ghost" type="submit" id="account-google-submit">Google hesabını bağla</button>
+      </form>
+    </details>
+    <details id="account-factor-settings" hidden>
+      <summary>Autentifikator və ehtiyat kodları</summary>
+      <p id="account-factor-status" class="form-note" role="status"></p>
+      <form id="account-factor-form" class="auth-form">
+        <label>Cari şifrə<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+        <label id="account-factor-code-label" hidden>Autentifikator kodu<input class="input" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+        <p class="field-hint" id="account-factor-seed" hidden></p>
+        <button class="btn btn-ghost" type="button" id="account-factor-setup">Autentifikatoru qur</button>
+        <button class="btn btn-primary" type="button" id="account-factor-enable" hidden>Autentifikatoru aktiv et</button>
+        <button class="btn btn-ghost" type="button" id="account-factor-rotate" hidden>Yeni ehtiyat kodları yarat</button>
+        <button class="btn btn-ghost" type="button" id="account-factor-disable" hidden>Autentifikatoru deaktiv et</button>
+      </form>
+      <p class="field-hint" id="account-backup-note" hidden>Bu kodları təhlükəsiz yerdə saxla. Hər kod bir dəfə işləyir və yalnız indi göstərilir.</p>
+      <pre id="account-backup-codes" hidden></pre>
+    </details>
+    <details id="account-passkey-settings" hidden>
+      <summary>Giriş açarları</summary>
+      <p id="account-passkey-status" class="form-note" role="status"></p>
+      <form id="account-passkey-form" class="auth-form">
+        <label>Cari şifrə<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+        <label>Açarın adı<input class="input" name="label" maxlength="80" required></label>
+        <button class="btn btn-ghost" type="submit">Giriş açarı əlavə et</button>
+      </form>
+      <ul class="account-sessions-list" id="account-passkey-list"></ul>
+    </details>
+    <details>
+      <summary>Hesabı birdəfəlik sil</summary>
+      <form id="account-delete-form" class="auth-form">
+        <p class="form-note">Profil, CV analizləri, yol xəritələri, müraciətlər və Mentor söhbətləri silinəcək.</p>
+        <label>Hesabının e-poçt ünvanı<input class="input" type="email" name="email" autocomplete="email" required></label>
+        <label>Cari şifrə<input class="input" type="password" name="password" autocomplete="current-password" required></label>
+        <button class="btn btn-ghost" type="submit">Hesabı birdəfəlik sil</button>
+      </form>
+    </details>
+  </dialog>
+
+  <dialog class="modal" id="authenticator-prompt" aria-labelledby="authenticator-prompt-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="authenticator-prompt-title">Autentifikatorla təsdiq (temporary)</h2>
+      <button type="button" class="modal-close" id="authenticator-prompt-close" aria-label="Bağla">×</button>
+    </div>
+    <form id="authenticator-prompt-form" class="auth-form">
+      <label>Autentifikator və ya ehtiyat kodu<input class="input" name="code" autocomplete="one-time-code" maxlength="48" required></label>
+      <button class="btn btn-primary" type="submit">Girişi tamamla</button>
+      <p class="form-note" id="authenticator-prompt-status" role="status"></p>
+    </form>
   </dialog>
 
   <dialog class="modal applications-modal" id="cv-preview" aria-labelledby="cv-preview-title">
@@ -1269,8 +1372,9 @@
 
     <div class="auth-divider"><span>və ya</span></div>
     <button type="button" class="btn btn-ghost btn-block google-btn" id="google-btn">
-      <span class="google-g" aria-hidden="true">G</span> Google ilə davam et · Tezliklə
+      <span class="google-g" aria-hidden="true">G</span> <span id="google-label">Google ilə davam et · Tezliklə</span>
     </button>
+    <button type="button" class="btn btn-ghost btn-block" id="passkey-sign-in" hidden>Giriş açarı ilə daxil ol (temporary)</button>
     <p class="form-note auth-note" id="google-note" role="status"></p>
 
     <p class="auth-demo prototype-only">Hesab yaratmaq və daxil olmaq üçün saytı serverdən aç.</p>
@@ -1445,7 +1549,9 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=mentor-conversations-1"></script>
+  <script src="js/script.js?v=account-identity-1"></script>
+  <script src="js/account-identity.js"></script>
+  <script src="js/account-factors.js"></script>
   <script src="js/mentor-conversations.js"></script>
   <script src="js/print-document.js"></script>
   <script src="js/cv-management.js"></script>
@@ -1454,7 +1560,7 @@
   <script src="js/account-sessions.js?v=login-activity-1"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=mentor-conversations-1"></script>
+  <script src="js/i18n-data.js?v=account-identity-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
   <script src="js/privacy.js"></script>

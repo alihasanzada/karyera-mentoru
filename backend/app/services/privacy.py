@@ -26,9 +26,11 @@ def policy_for(db: Session, user_id: int) -> CVPolicy:
 
 def lock_account(db: Session, user_id: int) -> None:
     if db.get_bind().dialect.name == "sqlite":
-        db.execute(update(User).where(User.id == user_id).values(id=User.id))
+        exists = db.execute(update(User).where(User.id == user_id).values(id=User.id)).rowcount
     else:
-        db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
+        exists = db.scalar(select(User.id).where(User.id == user_id).with_for_update())
+    if not exists:
+        raise HTTPException(401, "Hesab tapılmadı.")
 
 
 def start_cv(db: Session, user_id: int) -> CVPolicy:

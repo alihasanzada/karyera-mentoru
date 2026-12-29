@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -58,6 +58,95 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(254), unique=True, index=True)
     password_hash: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class AccountIdCursor(Base):
+    __tablename__ = "account_id_cursor"
+    singleton: Mapped[int] = mapped_column(primary_key=True)
+    last_id: Mapped[int]
+
+
+class AccountEmailChallenge(Base):
+    __tablename__ = "account_email_challenges"
+    purpose: Mapped[str] = mapped_column(String(40), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    code_mac: Mapped[str] = mapped_column(String(64))
+    issued_at: Mapped[datetime] = mapped_column(DateTime)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    attempts_left: Mapped[int]
+    delivered: Mapped[bool]
+    payload_json: Mapped[str] = mapped_column(Text)
+
+
+class AccountAvatar(Base):
+    __tablename__ = "account_avatars"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    image: Mapped[bytes] = mapped_column(LargeBinary)
+
+
+class GoogleIdentity(Base):
+    __tablename__ = "google_identities"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    subject: Mapped[str] = mapped_column(String(255), unique=True)
+
+
+class GoogleFlow(Base):
+    __tablename__ = "google_flows"
+    state_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    nonce: Mapped[str] = mapped_column(String(64))
+    verifier: Mapped[str] = mapped_column(String(128))
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    login_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class AuthenticatorFactor(Base):
+    __tablename__ = "authenticator_factors"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    encrypted_seed: Mapped[bytes] = mapped_column(LargeBinary)
+    enabled: Mapped[bool] = mapped_column(default=False)
+    setup_expires_at: Mapped[datetime] = mapped_column(DateTime)
+    last_step: Mapped[int] = mapped_column(default=-1)
+
+
+class BackupCode(Base):
+    __tablename__ = "authenticator_backup_codes"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    digest: Mapped[str] = mapped_column(String(64), primary_key=True)
+
+
+class AuthenticatorTicket(Base):
+    __tablename__ = "authenticator_tickets"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    email_verified: Mapped[bool]
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    attempts_left: Mapped[int]
+
+
+class PasskeyCredential(Base):
+    __tablename__ = "passkey_credentials"
+    credential_id: Mapped[str] = mapped_column(String(1500), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    rp_id: Mapped[str] = mapped_column(String(254))
+    user_handle: Mapped[bytes] = mapped_column(LargeBinary)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)
+    sign_count: Mapped[int]
+    label: Mapped[str] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class PasskeyFlow(Base):
+    __tablename__ = "passkey_flows"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    kind: Mapped[str] = mapped_column(String(12))
+    challenge: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True, index=True)
+    login_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    user_handle: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    label: Mapped[str | None] = mapped_column(String(80), nullable=True)
 
 
 class LoginSession(Base):

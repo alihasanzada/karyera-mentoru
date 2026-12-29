@@ -3,6 +3,7 @@ annotated-types==0.8.0
 anyio==4.15.1
 certifi==2026.7.22
 cffi==2.1.1
+cbor2==6.3.0
 charset-normalizer==3.5.2
 click==8.5.0
 cryptography==50.0.2
@@ -26,6 +27,8 @@ pillow==12.3.0
 pluggy==1.6.0
 psycopg[binary]==3.3.9
 pyasn1==0.6.4
+pyOpenSSL==26.5.1
+pyotp==2.9.0
 pyasn1_modules==0.4.2
 pycparser==3.0
 pydantic==2.13.5
@@ -45,6 +48,7 @@ tenacity==9.1.4
 truststore==0.10.4
 typing-inspection==0.4.4
 typing_extensions==4.16.0
+webauthn==3.1.0
 urllib3==2.8.0
 uvicorn==0.54.0
 uvloop==0.23.0; sys_platform != "win32"

@@ -7,7 +7,10 @@ from starlette.responses import JSONResponse
 AUTH_PATHS = {
     "/api/auth/password/request", "/api/auth/password/reset", "/api/auth/password/change",
     "/api/auth/logout-all",
-    "/api/auth/login", "/api/auth/signup", "/api/auth/otp/verify", "/api/auth/otp/resend", "/api/auth/otp/cancel",
+    "/api/auth/login", "/api/auth/signup", "/api/auth/signup/verify", "/api/auth/signup/resend",
+    "/api/auth/otp/verify", "/api/auth/otp/resend", "/api/auth/otp/cancel",
+    "/api/account/email/request", "/api/account/email/verify",
+    "/api/auth/google/start", "/api/auth/google/link",
 }
 AI_PATHS = {"/api/evaluate", "/api/evaluate/preview", "/api/cv/analyze", "/api/match/analyze", "/api/mentor", "/api/chat"}
 
@@ -25,8 +28,9 @@ class BetaRequestLimits:
             if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
                 return JSONResponse({"detail": "Sorğu bu saytın ünvanından göndərilməlidir."}, status_code=403)
 
-        if request.method == "POST":
-            is_auth = path in AUTH_PATHS
+        extra_auth = path.startswith(("/api/auth/authenticator/", "/api/auth/passkeys/"))
+        if request.method == "POST" or (request.method == "DELETE" and (path == "/api/account" or extra_auth)):
+            is_auth = path in AUTH_PATHS or path == "/api/account" or extra_auth
             is_ai = path in AI_PATHS or path.startswith(("/api/roadmap/", "/api/mentor/conversations"))
             is_support = path == "/api/support"
             if is_auth or is_ai or is_support:

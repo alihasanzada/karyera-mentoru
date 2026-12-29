@@ -8,20 +8,21 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Cookie, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field, SecretStr, StringConstraints, field_validator
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.db.database import get_db
+from app.db.database import get_db, upsert
 from app.config import settings
-from app.db.db_models import LoginChallenge, LoginSession, ResetChallenge, User
+from app.db.db_models import AccountEmailChallenge, AccountIdCursor, AuthenticatorFactor, AuthenticatorTicket, LoginChallenge, LoginSession, ResetChallenge, User
 from app.db.profile_migration import has_legacy_design_columns
 from app.deps import VERIFIED_SESSION_PREFIX, current_user
 from app.models.schemas import ProfileInput
 from app.routers.profile import load_profile, store_profile
-from app.services import login_otp
+from app.services import account_email, authenticator, login_otp
 from app.services.login_activity import record_login
 from app.services.matcher import ROLES
+from app.services.privacy import lock_account
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
 SESSION_DAYS = 7
@@ -112,16 +113,30 @@ def _matches(password: str, stored: str) -> bool:
     return secrets.compare_digest(_hash_password(password, salt), stored)
 
 
+def _sqlite_account_id(db: Session, *, reserve: int | None = None) -> int | None:
+    if db.get_bind().dialect.name != "sqlite":
+        return None
+    # Keep the owner IDs in persisted user-* records unique even when SQLite deletes its highest row.
+    current = select(func.coalesce(func.max(User.id), 0)).scalar_subquery()
+    floor = func.max(current, reserve) if reserve is not None else current + 1
+    statement = upsert(db.get_bind(), AccountIdCursor).values(singleton=1, last_id=floor)
+    next_id = AccountIdCursor.last_id if reserve is not None else AccountIdCursor.last_id + 1
+    return db.scalar(statement.on_conflict_do_update(
+        index_elements=[AccountIdCursor.singleton], set_={"last_id": func.max(next_id, floor)},
+    ).returning(AccountIdCursor.last_id))
+
+
 def _create_user(db: Session, email: str, password_hash: str) -> User:
+    user_id = _sqlite_account_id(db)
     if has_legacy_design_columns(db.connection()):
         # Some design databases have NOT NULL legacy columns without server defaults.
         user_id = db.execute(text(
-            "INSERT INTO users (email, password_hash, created_at, first_name, last_name, specialty_id) "
-            "VALUES (:email, :password_hash, :created_at, '', '', '') RETURNING id"
-        ), {"email": email, "password_hash": password_hash,
+            "INSERT INTO users (id, email, password_hash, created_at, first_name, last_name, specialty_id) "
+            "VALUES (:id, :email, :password_hash, :created_at, '', '', '') RETURNING id"
+        ), {"id": user_id, "email": email, "password_hash": password_hash,
             "created_at": datetime.now(timezone.utc).replace(tzinfo=None)}).scalar_one()
         return db.get(User, user_id)
-    user = User(email=email, password_hash=password_hash)
+    user = User(id=user_id, email=email, password_hash=password_hash)
     db.add(user)
     db.flush()
     return user
@@ -155,6 +170,14 @@ def _login(response: Response, request: Request, db: Session, user: User, *, otp
     return account
 
 
+def _finish_primary(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
+    lock_account(db, user.id)
+    factor = db.get(AuthenticatorFactor, user.id, populate_existing=True)
+    if factor and factor.enabled:
+        return authenticator.start_ticket(response, request, db, user.id, otp_verified)
+    return _login(response, request, db, user, otp_verified=otp_verified)
+
+
 def _challenge_response(response: Response, request: Request, token: str) -> dict[str, int]:
     response.set_cookie(login_otp.OTP_COOKIE, token, max_age=login_otp.OTP_AGE,
                         httponly=True, secure=settings.render or request.url.scheme == "https",
@@ -163,11 +186,9 @@ def _challenge_response(response: Response, request: Request, token: str) -> dic
     return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
 
 
-@router.post("/signup", status_code=201)
-def signup(data: SignupData, db: Session = Depends(get_db)):
-    profile = ProfileInput(name=data.first_name, surname=data.last_name, field_id=data.specialty_id)
+def _complete_signup(db: Session, email: str, password_hash: str, profile: ProfileInput) -> dict:
     try:
-        user = _create_user(db, data.email, _hash_password(data.password, secrets.token_bytes(16)))
+        user = _create_user(db, email, password_hash)
         store_profile(db, user.id, profile)
         account = _public(user, profile)
         db.commit()
@@ -175,6 +196,64 @@ def signup(data: SignupData, db: Session = Depends(get_db)):
         db.rollback()
         raise HTTPException(status_code=409, detail="Bu e-poçt artıq qeydiyyatdan keçib.")
     # No session here: the user signs in explicitly after creating the account.
+    return account
+
+
+def _signup_code(db: Session, email: str, payload: dict, browser: str, request: Request, response: Response):
+    account_email.issue(db, "signup", email, browser, payload)
+    response.set_cookie(account_email.SIGNUP_COOKIE, browser, max_age=login_otp.OTP_AGE + 30,
+                        httponly=True, secure=settings.render or request.url.scheme == "https",
+                        samesite="strict", path="/api/auth")
+    response.status_code = 202
+    response.headers["Cache-Control"] = "no-store"
+    return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
+
+
+@router.post("/signup", status_code=201)
+def signup(data: SignupData, request: Request, response: Response, db: Session = Depends(get_db)):
+    profile = ProfileInput(name=data.first_name, surname=data.last_name, field_id=data.specialty_id)
+    hashed = _hash_password(data.password, secrets.token_bytes(16))
+    if not settings.signup_needs_verification:
+        return _complete_signup(db, data.email, hashed, profile)
+    if db.scalar(select(User.id).where(User.email == data.email)) is not None:
+        raise HTTPException(409, "Bu e-poçt artıq qeydiyyatdan keçib.")
+    browser = request.cookies.get(account_email.SIGNUP_COOKIE)
+    if not login_otp._token_hash(browser):
+        browser = secrets.token_urlsafe(32)
+    return _signup_code(db, data.email, {"password_hash": hashed, "profile": profile.model_dump()}, browser, request, response)
+
+
+class SignupVerification(EmailInput, OTPCode):
+    code: SecretStr = Field(min_length=6, max_length=6)
+
+    @field_validator("code")
+    @classmethod
+    def digits_only(cls, value: SecretStr) -> SecretStr:
+        if not re.fullmatch(r"[0-9]{6}", value.get_secret_value()):
+            raise ValueError("Altı rəqəmli kodu daxil et.")
+        return value
+
+
+@router.post("/signup/resend", status_code=202)
+def resend_signup(data: EmailInput, request: Request, response: Response, db: Session = Depends(get_db)):
+    browser = request.cookies.get(account_email.SIGNUP_COOKIE)
+    if not settings.signup_needs_verification or not login_otp._token_hash(browser):
+        raise HTTPException(400, "Qeydiyyatı bu brauzerdə yenidən başlat.")
+    payload = account_email.pending_signup(db, data.email, browser)
+    return _signup_code(db, data.email, payload, browser, request, response)
+
+
+@router.post("/signup/verify", status_code=201)
+def verify_signup(data: SignupVerification, request: Request, response: Response, db: Session = Depends(get_db)):
+    if not settings.signup_needs_verification:
+        raise HTTPException(404, "Qeydiyyat üçün e-poçt təsdiqi aktiv deyil.")
+    browser = request.cookies.get(account_email.SIGNUP_COOKIE)
+    if not login_otp._token_hash(browser):
+        raise HTTPException(400, "Qeydiyyatı bu brauzerdə yenidən başlat.")
+    stored = account_email.consume(db, "signup", data.email, browser, data.code.get_secret_value())
+    account = _complete_signup(db, data.email, stored["password_hash"], ProfileInput.model_validate(stored["profile"]))
+    response.delete_cookie(account_email.SIGNUP_COOKIE, path="/api/auth")
+    response.headers["Cache-Control"] = "no-store"
     return account
 
 
@@ -190,7 +269,7 @@ def login(data: Credentials, response: Response, request: Request, db: Session =
         token = login_otp.issue(db, user)
         response.status_code = 202
         return _challenge_response(response, request, token)
-    return _login(response, request, db, user)
+    return _finish_primary(response, request, db, user)
 
 
 def require_email_otp() -> None:
@@ -207,8 +286,10 @@ def resend_otp(response: Response, request: Request,
 @router.post("/otp/verify", dependencies=[Depends(require_email_otp)])
 def verify_otp(data: OTPCode, response: Response, request: Request,
                login_challenge: str | None = Cookie(default=None), db: Session = Depends(get_db)):
+    pending = login_otp._find_active(db, login_challenge, login_otp._now())
+    lock_account(db, pending.user_id)
     user = login_otp.consume(db, login_challenge, data.code.get_secret_value())
-    result = _login(response, request, db, user, otp_verified=True)
+    result = _finish_primary(response, request, db, user, otp_verified=True)
     response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
     return result
@@ -239,14 +320,23 @@ def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     return _public(user, updated)
 
 
-def _revoke_all(db: Session, user_id: int, response: Response) -> dict:
-    for model in (LoginSession, LoginChallenge, ResetChallenge):
+def _delete_sessions(db: Session, user_id: int) -> None:
+    for model in (LoginSession, LoginChallenge, ResetChallenge, AuthenticatorTicket):
         db.execute(delete(model).where(model.user_id == user_id))
-    db.commit()
+    db.execute(delete(AccountEmailChallenge).where(AccountEmailChallenge.purpose == f"change:{user_id}"))
+
+
+def _clear_session_cookies(response: Response) -> None:
     response.delete_cookie("session", path="/")
-    for cookie in (login_otp.OTP_COOKIE, login_otp.RESET_COOKIE):
+    for cookie in (login_otp.OTP_COOKIE, login_otp.RESET_COOKIE, account_email.SIGNUP_COOKIE, authenticator.COOKIE):
         response.delete_cookie(cookie, path="/api/auth")
     response.headers["Cache-Control"] = "no-store"
+
+
+def _revoke_all(db: Session, user_id: int, response: Response) -> dict:
+    _delete_sessions(db, user_id)
+    db.commit()
+    _clear_session_cookies(response)
     return {"ok": True}
 
 

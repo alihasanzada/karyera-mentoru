@@ -32,6 +32,20 @@ def send_reset_code(email: str, code: str) -> None:
           "Sorğunu sən göndərməmisənsə, bu məktubu nəzərə alma.")
 
 
+def send_account_code(email: str, code: str, purpose: str) -> None:
+    action = "qeydiyyatı tamamlamaq" if purpose == "signup" else "yeni e-poçt ünvanını təsdiqləmək"
+    _send(email, "Karyera Mentoru təsdiq kodu", f"{action.capitalize()} üçün kod: {code}\nKod 5 dəqiqə qüvvədədir.")
+
+
+def notify_email_change(email: str) -> None:
+    try:
+        _send(email, "Karyera Mentoru hesabının e-poçtu dəyişdirildi",
+              "Hesabının e-poçt ünvanı dəyişdirildi. Bu dəyişikliyi sən etməmisənsə, dəstək xidməti ilə əlaqə saxla.")
+    except EmailDeliveryError:
+        # A completed identity change should not be undone by a notification failure.
+        pass
+
+
 def _send(email: str, subject: str, body: str) -> None:
     try:
         from_email = settings.brevo_from_email if settings.email_provider == "brevo" else settings.smtp_from

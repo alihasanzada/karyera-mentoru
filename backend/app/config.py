@@ -15,6 +15,12 @@ class Settings(BaseSettings):
     gemini_models: str = ""  # comma-separated fallback chain
 
     auth_mode: Literal["password", "email-otp"] = "password"
+    verify_signup_email: bool = False
+    google_client_id: str = ""
+    google_client_secret: SecretStr = SecretStr("")
+    google_redirect_uri: str = ""
+    authenticator_key: SecretStr = SecretStr("")
+    passkey_origin: str = ""
     otp_secret: SecretStr = SecretStr("")
     smtp_host: str = ""
     smtp_port: int | None = Field(default=None, ge=1, le=65535)
@@ -48,6 +54,10 @@ class Settings(BaseSettings):
             raise RuntimeError("BREVO_FROM_EMAIL and BREVO_API_KEY are required on Render.")
         if len(self.otp_secret.get_secret_value().encode("utf-8")) < 32:
             raise RuntimeError("Set a fresh OTP_SECRET of at least 32 bytes on Render.")
+
+    @property
+    def signup_needs_verification(self) -> bool:
+        return self.render or self.verify_signup_email
 
     @property
     def model_chain(self) -> list[str]:

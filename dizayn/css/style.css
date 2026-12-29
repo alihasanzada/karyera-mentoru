@@ -2870,6 +2870,32 @@ body:has(.modal[open]) {
   border-color: var(--primary-light);
 }
 
+#account-identity details {
+  margin-block: 12px;
+}
+
+#account-identity .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 10px;
+}
+
+.account-avatar-preview {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-block: 8px;
+}
+
+.account-avatar-preview img, #user-avatar img {
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+#user-avatar img {
+  width: 100%;
+  height: 100%;
+}
+
 .msg {
   max-width: 85%;
   padding: 10px 14px;

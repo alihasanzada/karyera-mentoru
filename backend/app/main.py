@@ -17,7 +17,11 @@ from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.db.session_migration import add_session_metadata
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import account, applications, auth, chat, cv, evaluate, history, match, mentor, privacy, profile, roadmap, usability
+from app.routers import account, applications, auth, auth_factors, auth_google, auth_passkeys, chat, cv, evaluate, history, match, mentor, privacy, profile, roadmap, usability
+from app.services.account_email import purge_expired_account_codes
+from app.routers.auth_google import purge_google_flows
+from app.routers.auth_passkeys import purge_passkey_flows
+from app.services.authenticator import purge_expired as purge_authenticator_state
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
 from app.services.privacy import purge_expired_history
@@ -31,6 +35,13 @@ async def maintain_retained_data(stop: asyncio.Event) -> None:
             await asyncio.to_thread(applications.purge_expired_trash)
         except Exception:
             logging.getLogger(__name__).warning("Application trash cleanup failed.")
+        try:
+            await asyncio.to_thread(purge_expired_account_codes)
+            await asyncio.to_thread(purge_google_flows)
+            await asyncio.to_thread(purge_passkey_flows)
+            await asyncio.to_thread(purge_authenticator_state)
+        except Exception:
+            logging.getLogger(__name__).warning("Account code cleanup failed.")
         if minutes % 60 == 0:
             try:
                 await asyncio.to_thread(purge_expired_history)
@@ -45,6 +56,9 @@ async def maintain_retained_data(stop: asyncio.Event) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings.check_render_config()
+    access_logger = logging.getLogger("uvicorn.access")
+    oauth_log_filter = auth_google.GoogleCallbackLogFilter()
+    access_logger.addFilter(oauth_log_filter)
     Base.metadata.create_all(bind=engine)
     if engine.dialect.name == "sqlite":
         backfill_design_profiles(engine)
@@ -60,6 +74,7 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        access_logger.removeFilter(oauth_log_filter)
         if cleanup:
             stop_cleanup.set()
             await cleanup
@@ -100,12 +115,17 @@ async def apply_http_policies(request, call_next):
         response.headers["Cache-Control"] = "no-cache"
     elif request.url.path.startswith("/api/roadmap/"):
         response.headers["Cache-Control"] = "private, no-store"
-    elif request.url.path.startswith("/api/mentor/"):
+    elif request.url.path.startswith(("/api/mentor/", "/api/account")):
         response.headers["Cache-Control"] = "private, no-store"
+    elif request.url.path.startswith("/api/auth/"):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 
 app.include_router(auth.router)
+app.include_router(auth_google.router)
+app.include_router(auth_factors.router)
+app.include_router(auth_passkeys.router)
 app.include_router(account.router)
 app.include_router(cv.router)
 app.include_router(match.router)

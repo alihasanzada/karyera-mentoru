@@ -66,6 +66,14 @@ The site and OTP can be checked independently of AI features. Set `GEMINI_API_KE
 only when you have an approved key for the cloud deployment. After deployment, test
 a synthetic account and OTP login, then redeploy and verify the account still works.
 
+## Account security
+
+- Render requires signup email verification. For local testing, enable `VERIFY_SIGNUP_EMAIL=true` with the existing email provider and `OTP_SECRET`. No account is created until the browser confirms the delivery code.
+- The account settings support changing the email address, uploading or removing a profile picture, and permanently deleting the account. Email changes verify the new inbox and revoke existing sessions. Deletion requires the current password and confirmation of the current address.
+- Google sign-in is optional. Set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `GOOGLE_REDIRECT_URI` with the exact registered `/api/auth/google/callback` URL. Users first link their Google account after signing in with their password. Google sign-in still follows the configured email OTP and authenticator policy. See [Google's OpenID Connect documentation](https://developers.google.com/identity/openid-connect/openid-connect).
+- Set `AUTHENTICATOR_KEY` to a dedicated Fernet key kept in the backend environment. The app encrypts authenticator seeds and shows backup codes only when generated. Backup codes are single-use and substitute only for the authenticator step. Preserve this key across deploys so enrolled users can still sign in.
+- Set `PASSKEY_ORIGIN` to the exact canonical origin, such as `https://karyera-mentoru.onrender.com` or a local test origin such as `http://localhost:8000`. Passkeys are bound to that domain, and the existing email OTP and authenticator requirements still apply when enabled. Account security controls live in `/dizayn/`.
+
 ## CV privacy
 
 The redesigned CV form accepts PDF and DOCX files up to 5 MB, or up to 60,000

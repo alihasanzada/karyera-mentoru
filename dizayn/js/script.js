@@ -1878,6 +1878,11 @@ function showOtpScreen(challenge) {
 }
 
 async function finishSignIn(me) {
+  if (me.authenticator_required) {
+    resetOtpScreen();
+    window.kmAccountFactors?.showPrompt();
+    return;
+  }
   apiUser = await signedInUser(me);
   resetOtpScreen();
   signIn(`Xoş gəldin, ${userLabel(apiUser)}!`);
@@ -1915,7 +1920,8 @@ document.querySelectorAll(".pass-toggle").forEach((btn) => {
 });
 
 document.querySelector("#google-btn").addEventListener("click", () => {
-  googleNote.textContent = "Google ilə giriş planlaşdırılır. Hazırda e-poçt ilə daxil ola bilərsən.";
+  if (apiMode && window.kmAccountIdentity) window.kmAccountIdentity.googleSignIn();
+  else googleNote.textContent = "Google ilə giriş planlaşdırılır. Hazırda e-poçt ilə daxil ola bilərsən.";
 });
 
 // Xətaları göstər / təmizlə
@@ -1953,6 +1959,7 @@ function renderUser() {
   if (!user) return;
 
   document.querySelector("#user-avatar").textContent = userLabel(user).charAt(0).toUpperCase();
+  window.kmAccountIdentity?.avatar();
   document.querySelector("#user-name").textContent = userLabel(user);
   document.querySelector("#user-full-name").textContent = userFullLabel(user);
   document.querySelector("#user-email").textContent = user.email;
@@ -2026,11 +2033,11 @@ registerForm.addEventListener("submit", async (event) => {
     const me = await sendJson("/api/auth/signup", {
       email, password: pass, first_name: name, last_name: surname, specialty_id: major, consent,
     });
-    registerForm.reset();
-    activateTab(document.getElementById("tab-login"), false);
-    document.querySelector("#login-email").value = me.email;
-    document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
-    document.querySelector("#login-pass").focus();
+    if (Number.isInteger(me.expires_in)) {
+      window.kmAccountIdentity?.verifySignup(email, me);
+      return;
+    }
+    finishSignup(me.email);
   } catch (error) {
     if (error.status === 409) {
       fieldError("reg-email", error.message);
@@ -2058,6 +2065,15 @@ registerForm.addEventListener("submit", async (event) => {
   }
 });
 
+function finishSignup(email) {
+  registerForm.reset();
+  if (!authModal.open) openAuth("tab-login");
+  else activateTab(document.getElementById("tab-login"), false);
+  document.querySelector("#login-email").value = email;
+  document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
+  document.querySelector("#login-pass").focus();
+}
+
 // Giriş
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2082,7 +2098,7 @@ loginForm.addEventListener("submit", async (event) => {
   try {
     const challenge = await sendJson("/api/auth/login", { email, password: pass.value });
     pass.value = "";
-    if (Number.isInteger(challenge.expires_in)) {
+    if (Number.isInteger(challenge.expires_in) && !challenge.authenticator_required) {
       activateTab(document.querySelector("#tab-login"), false);
       showOtpScreen(challenge);
     } else {
@@ -2112,6 +2128,7 @@ document.addEventListener("click", (event) => {
 });
 
 function clearAccountState() {
+  window.kmAccountIdentity?.reset();
   for (const name of ["roadmap-workspace", "roadmap-library", "cv-preview"]) {
     const dialog = document.getElementById(name);
     if (dialog?.open) dialog.close();
@@ -3159,6 +3176,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
   apiChecked = true;
   renderUser();
   updateView();
+  window.kmAccountIdentity?.googleCallback();
   if (location.hash === "#ai-mentor") toggleChat(true);
 })();
 

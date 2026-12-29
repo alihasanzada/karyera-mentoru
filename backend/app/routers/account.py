@@ -1,23 +1,165 @@
 import json
-from datetime import datetime, timezone
+from base64 import b64encode
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Response, UploadFile
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, SecretStr, field_validator
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences
+from app.db.db_models import AccountAvatar, AccountEmailChallenge, AnalysisRecord, ApplicationRecord, AuthenticatorFactor, BackupCode, GoogleFlow, GoogleIdentity, LoginActivity, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PasskeyCredential, PasskeyFlow, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences, UserProfile
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
+from app.routers.auth import EmailInput, SignupData, SignupVerification, _clear_session_cookies, _delete_sessions, _matches, _sqlite_account_id
 from app.routers.history import _item as analysis_metadata
 from app.routers.profile import load_profile
+from app.services import account_email, login_otp
+from app.services.avatar import MAX_AVATAR_BYTES, normalize_avatar
 from app.services.login_activity import recent_logins
-from app.services.mentor_conversations import serialize_conversation, serialize_turn
+from app.services.mentor_conversations import empty_conversations, serialize_conversation, serialize_turn
+from app.services.otp_email import notify_email_change
+from app.services.privacy import delete_owned_history, lock_account
 
 router = APIRouter(prefix="/api/account", tags=["Account"])
+
+
+class CurrentPassword(BaseModel):
+    password: SecretStr = Field(min_length=1, max_length=128)
+
+
+class ChangeEmailRequest(CurrentPassword, EmailInput):
+    @field_validator("email")
+    @classmethod
+    def deliverable(cls, value: str) -> str:
+        return SignupData.deliverable_address(value)
+
+
+class DeleteAccount(CurrentPassword):
+    confirm_email: str = Field(max_length=254)
+
+
+def _locked_session(db: Session, user_id: int, token_hash: str) -> User:
+    lock_account(db, user_id)
+    login = db.get(LoginSession, token_hash, populate_existing=True)
+    if login is None or login.user_id != user_id or login.expires_at <= login_otp._now():
+        raise HTTPException(401, "Sessiya bitib. Yenidən daxil ol.")
+    return db.get(User, user_id, populate_existing=True)
+
+
+def _check_password(user: User, password: SecretStr) -> None:
+    if not _matches(password.get_secret_value(), user.password_hash):
+        raise HTTPException(403, "Cari şifrə yanlışdır.")
+
+
+@router.post("/email/request", status_code=202)
+def request_email_change(data: ChangeEmailRequest, response: Response, login: LoginSession = Depends(current_session),
+                         db: Session = Depends(get_db)):
+    user = _locked_session(db, login.user_id, login.token_hash)
+    _check_password(user, data.password)
+    if data.email == user.email or db.scalar(select(User.id).where(User.email == data.email)) is not None:
+        raise HTTPException(409, "Bu e-poçt ünvanından istifadə etmək mümkün deyil.")
+    purpose = f"change:{user.id}"
+    prior = db.scalar(select(AccountEmailChallenge.issued_at).where(
+        AccountEmailChallenge.purpose == purpose,
+    ).order_by(AccountEmailChallenge.issued_at.desc()).limit(1))
+    now = login_otp._now()
+    if prior and prior + timedelta(seconds=login_otp.RESEND_WAIT) > now:
+        raise login_otp._rate_limited(prior, now)
+    db.execute(delete(AccountEmailChallenge).where(AccountEmailChallenge.purpose == purpose))
+    account_email.issue(db, purpose, data.email, login.token_hash, {"password_hash": user.password_hash})
+    response.headers["Cache-Control"] = "no-store"
+    return {"expires_in": login_otp.OTP_AGE, "resend_after": login_otp.RESEND_WAIT}
+
+
+@router.post("/email/verify")
+def confirm_email_change(data: SignupVerification, response: Response, tasks: BackgroundTasks,
+                         login: LoginSession = Depends(current_session), db: Session = Depends(get_db)):
+    user = _locked_session(db, login.user_id, login.token_hash)
+    stored = account_email.consume(db, f"change:{user.id}", data.email, login.token_hash, data.code.get_secret_value())
+    if stored["password_hash"] != user.password_hash:
+        raise HTTPException(409, "Şifrə dəyişib. Sorğunu yenidən başlat.")
+    old_email = user.email
+    user.email = data.email
+    try:
+        _delete_sessions(db, user.id)
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(409, "Bu e-poçt ünvanından istifadə etmək mümkün deyil.") from error
+    tasks.add_task(notify_email_change, old_email)
+    _clear_session_cookies(response)
+    return {"ok": True}
+
+
+@router.delete("")
+def delete_account(data: DeleteAccount, response: Response, login: LoginSession = Depends(current_session),
+                   db: Session = Depends(get_db)):
+    user = _locked_session(db, login.user_id, login.token_hash)
+    _check_password(user, data.password)
+    if data.confirm_email.strip().lower() != user.email:
+        raise HTTPException(422, "Təsdiq üçün hesabının e-poçt ünvanını yaz.")
+    user_id = user.id
+    client_id = f"user-{user_id}"
+    ids = list(db.scalars(select(AnalysisRecord.id).where(AnalysisRecord.client_id == client_id)))
+    delete_owned_history(db, client_id, ids)
+    empty_conversations(db, user_id)
+    db.execute(delete(ApplicationRecord).where(ApplicationRecord.client_id == client_id))
+    for model in (AccountAvatar, BackupCode, AuthenticatorFactor, GoogleIdentity, GoogleFlow, PasskeyCredential,
+                  PasskeyFlow, LoginActivity, PrivacyPreferences, UserPreferences, UserProfile):
+        db.execute(delete(model).where(model.user_id == user_id))
+    _delete_sessions(db, user_id)
+    _sqlite_account_id(db, reserve=user_id)
+    db.delete(user)
+    db.commit()
+    _clear_session_cookies(response)
+    return {"ok": True}
+
+
+@router.get("/avatar")
+def show_avatar(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    row = db.get(AccountAvatar, user.id)
+    headers = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
+    if row is None:
+        return Response(status_code=204, headers=headers)
+    return Response(row.image, media_type="image/jpeg", headers=headers)
+
+
+@router.put("/avatar")
+async def save_avatar(response: Response, file: UploadFile = File(...), user: User = Depends(current_user),
+                      db: Session = Depends(get_db)):
+    user_id = user.id
+    db.rollback()
+    content = await file.read(MAX_AVATAR_BYTES + 1)
+    if len(content) > MAX_AVATAR_BYTES:
+        raise HTTPException(413, "Profil şəkli maksimum 2 MB ola bilər.")
+    try:
+        image = await run_in_threadpool(normalize_avatar, content)
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+    lock_account(db, user_id)
+    row = db.get(AccountAvatar, user_id)
+    if row is None:
+        db.add(AccountAvatar(user_id=user_id, image=image))
+    else:
+        row.image = image
+    db.commit()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"ok": True}
+
+
+@router.delete("/avatar")
+def delete_avatar(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    lock_account(db, user.id)
+    db.execute(delete(AccountAvatar).where(AccountAvatar.user_id == user.id))
+    db.commit()
+    response.headers["Cache-Control"] = "private, no-store"
+    return {"ok": True}
 
 
 def _active_sessions(db: Session, user_id: int):
@@ -107,11 +249,13 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
     ).order_by(ApplicationRecord.id)).all()
     preferences = db.get(UserPreferences, user.id)
     privacy = db.get(PrivacyPreferences, user.id)
+    avatar = db.get(AccountAvatar, user.id)
 
     data = {
         "version": 1,
         "account": {"email": user.email, "created_at": user.created_at.isoformat() + "Z"},
         "login_activity": recent_logins(db, user.id),
+        "avatar": {"media_type": "image/jpeg", "base64": b64encode(avatar.image).decode("ascii")} if avatar else None,
         "profile": load_profile(db, user.id).model_dump(mode="json"),
         "preferences": json.loads(preferences.value_json) if preferences else None,
         "privacy": None if privacy is None else {
