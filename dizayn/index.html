@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=roadmap-workspace-1">
+  <link rel="stylesheet" href="css/style.css?v=cv-management-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -368,7 +368,7 @@
           <li class="card step reveal">
             <span class="step-num" aria-hidden="true">01</span>
             <h3>CV-ni əlavə et</h3>
-            <p>PDF formatında CV-ni yüklə və ixtisasını seç. Cəmi bir dəqiqə çəkir.</p>
+            <p>CV-ni yüklə və ya mətni yapışdır, sonra ixtisasını seç.</p>
             <span class="step-tag">PDF · maks. 5 MB</span>
           </li>
           <li class="card step reveal">
@@ -404,19 +404,26 @@
       <div class="container">
         <div class="section-head">
           <h2 id="cv-title">CV-ni yoxla</h2>
-          <p class="section-sub">PDF faylını yüklə və ixtisasını seç. Nəticə bir neçə saniyəyə hazır olur.</p>
+          <p class="section-sub">PDF və ya DOCX faylı seç, yaxud CV mətnini yapışdır.</p>
         </div>
 
         <!-- Yükləmə forması -->
         <form class="card cv-form" id="cv-form" novalidate>
             <p id="cv-auth-hint" class="form-note" hidden>CV analizi üçün əvvəlcə daxil ol və ya qeydiyyatdan keç.</p>
+          <label class="field beta-only">
+            <span class="field-label">CV mənbəyi (temporary)</span>
+            <select class="select" id="cv-source">
+              <option value="file">PDF və ya DOCX faylı</option>
+              <option value="text">CV mətnini yapışdır</option>
+            </select>
+          </label>
           <!-- PDF zonası -->
-          <div class="field">
+          <div class="field" id="cv-file-field">
             <span class="field-label" id="cv-file-label">CV faylı</span>
             <label class="dropzone" id="dropzone" for="cv-file">
               <input type="file" id="cv-file" class="visually-hidden" accept="application/pdf,.pdf" aria-describedby="cv-file-hint cv-file-error cv-privacy-note">
               <span class="dropzone-icon" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M17 8l-5-5-5 5M12 3v12"/></svg></span>
-              <span class="dropzone-title"><u>PDF faylını seç</u><span class="km-drag-hint"> və ya bura sürüklə</span></span>
+              <span class="dropzone-title"><u id="cv-choose-file">PDF faylını seç</u><span class="km-drag-hint"> və ya bura sürüklə</span></span>
               <span class="dropzone-hint" id="cv-file-hint">Yalnız PDF, maksimum 5 MB</span>
             </label>
 
@@ -431,6 +438,10 @@
             </div>
             <p class="field-error" id="cv-file-error" role="alert"></p>
           </div>
+          <label class="field beta-only" id="cv-paste-field" hidden>
+            <span class="field-label">CV mətni</span>
+            <textarea class="input" id="cv-paste" maxlength="60000" rows="7" autocomplete="off" spellcheck="false"></textarea>
+          </label>
 
           <!-- İxtisas seçimi -->
           <div class="field">
@@ -451,8 +462,11 @@
             Şəxsi analiz (temporary)
           </label>
           <p class="form-note beta-only" id="cv-private-hint">Nəticə tarixçədə və analiz keşində saxlanmır. Analiz üçün mətn Gemini-yə göndərilir.</p>
+          <button type="button" class="btn btn-ghost btn-block beta-only" id="cv-preview-open">Çıxarılan mətnə bax (temporary)</button>
+          <p class="field-hint beta-only">Önizləmə üçün mətn serverdə hazırlanır və Gemini-yə göndərilmir.</p>
           <button type="submit" class="btn btn-primary btn-block" id="analyze-btn">Analiz Et</button>
           <p class="form-note" id="cv-privacy-note">Demo rejim: fayl serverə və AI-yə göndərilmir, analiz nümayiş üçündür. Fayl adı və nəticə yalnız bu brauzerin yaddaşında qalır.</p>
+          <p class="field-hint beta-only">Eyni məxfilik qaydaları DOCX və yapışdırılan CV mətninə də aiddir.</p>
 
           <!-- Yüklənmə animasiyası -->
           <div class="loader" id="loader" hidden>
@@ -471,6 +485,7 @@
             </div>
             <button type="button" class="btn btn-ghost" id="result-reset">Yeni CV yoxla</button>
             <button type="button" class="btn btn-ghost" id="result-print">Nəticəni çap et (temporary)</button>
+            <button type="button" class="btn btn-ghost" id="cv-report-pdf" hidden>Tam hesabatı PDF kimi saxla (temporary)</button>
           </div>
 
           <!-- Yalnız real API nəticəsində: sahəyə uyğunluq çox aşağıdırsa -->
@@ -731,7 +746,7 @@
             </h3>
             <div class="faq-a" id="faq-a2" role="region" aria-labelledby="faq-q2">
               <div class="faq-a-inner">
-                <p>Hazırda yalnız mətnli PDF, maksimum 5 MB və 20 səhifə. CV-n Word-dədirsə, "Fayl → Saxla → PDF" ilə PDF kimi saxlayıb yüklə.</p>
+                <p>PDF və DOCX faylları maksimum 5 MB ola bilər. PDF üçün maksimum 20 səhifə qəbul edilir. CV-ni mətn kimi də yapışdıra bilərsən.</p>
               </div>
             </div>
           </div>
@@ -945,7 +960,7 @@
   <dialog class="modal" id="help-modal" aria-labelledby="help-title">
     <div class="modal-head"><h2 class="modal-title" id="help-title">Kömək mərkəzi (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
     <div class="auth-form">
-      <details open><summary>CV analizinə başlamaq</summary><p>Hesabına daxil ol, 5 MB-dək PDF yüklə, ixtisas seç və emala razılıq ver. Nəticəni şəxsi kabinetdə yenidən aça bilərsən.</p><a href="#cv-yoxla" data-usability-link>CV yoxla</a></details>
+      <details open><summary>CV analizinə başlamaq</summary><p>Hesabına daxil ol, CV faylı və ya mətn seç, ixtisasını göstər və emala razılıq ver. Nəticəni şəxsi kabinetdə yenidən aça bilərsən.</p><a href="#cv-yoxla" data-usability-link>CV yoxla</a></details>
       <details><summary>Hesaba və məlumata nəzarət</summary><p>Şifrənin bərpası giriş pəncərəsindədir. Aktiv sessiyalar və məlumat ixracı şəxsi kabinetdədir.</p><a href="legal.html#privacy">Məxfilik siyasəti</a></details>
       <details><summary>Klaviatura qısayolları</summary><p>Alt+Shift+C CV yoxlamasını, Alt+Shift+H kömək mərkəzini açır.</p></details>
     </div>
@@ -1029,6 +1044,17 @@
     <ul class="account-sessions-list" id="history-delete-list"></ul>
     <p class="form-error" id="history-delete-error" role="alert"></p>
     <button type="button" class="btn btn-primary" id="history-delete-confirm">Seçilənləri sil</button>
+  </dialog>
+
+  <dialog class="modal applications-modal" id="cv-preview" aria-labelledby="cv-preview-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="cv-preview-title">CV mətninin önizləməsi (temporary)</h2>
+      <button type="button" class="modal-close" id="cv-preview-close" aria-label="Bağla">×</button>
+    </div>
+    <p id="cv-preview-status" class="form-note" role="status"></p>
+    <p id="cv-preview-warning" class="form-note" hidden></p>
+    <pre id="cv-preview-text" hidden></pre>
+    <p class="field-hint">Bu mətn oxunma sırasını göstərir. Şəkil və formatlar sənəddəki kimi göstərilmir.</p>
   </dialog>
 
   <dialog class="modal applications-modal" id="roadmap-workspace" aria-labelledby="roadmap-workspace-title">
@@ -1368,13 +1394,15 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=roadmap-workspace-1"></script>
-  <script src="js/roadmap-workspace.js"></script>
+  <script src="js/script.js?v=cv-management-1"></script>
+  <script src="js/print-document.js"></script>
+  <script src="js/cv-management.js"></script>
+  <script src="js/roadmap-workspace.js?v=cv-management-1"></script>
   <script src="js/account-security.js?v=i18n-1"></script>
   <script src="js/account-sessions.js?v=login-activity-1"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=roadmap-workspace-1"></script>
+  <script src="js/i18n-data.js?v=cv-management-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
   <script src="js/privacy.js"></script>

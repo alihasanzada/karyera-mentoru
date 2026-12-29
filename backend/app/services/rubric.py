@@ -167,8 +167,13 @@ def run_code_checks(text: str, pages: int, ats_keywords: list[str]) -> dict[str,
         "s_languages": flag("languages" in sections),
     }
 
-    length_ratio = 1.0 if pages <= 2 else 0.5 if pages == 3 else 0.0
-    checks["s_length"] = Check(length_ratio, f"{pages} səhifə")
+    if pages > 0:
+        length_ratio = 1.0 if pages <= 2 else 0.5 if pages == 3 else 0.0
+        checks["s_length"] = Check(length_ratio, f"{pages} səhifə")
+    else:
+        # DOCX and pasted text have no reliable pagination. Evaluate text volume separately.
+        length_ratio = 1.0 if len(text) <= 6_000 else 0.5 if len(text) <= 9_000 else 0.0
+        checks["s_length"] = Check(length_ratio, f"Səhifə sayı məlum deyil; mətn həcmi: {len(text)} simvol.")
 
     required = ("experience", "education", "skills")
     found = [s for s in required if s in sections]

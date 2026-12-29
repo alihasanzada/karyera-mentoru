@@ -68,6 +68,26 @@ a synthetic account and OTP login, then redeploy and verify the account still wo
 
 ## CV privacy
 
+The redesigned CV form accepts PDF and DOCX files up to 5 MB, or up to 60,000
+characters of pasted CV text. DOCX extraction reads paragraphs and table text
+from the document body. The length check uses text volume for DOCX and pasted
+text, which do not have a reliable page count. The preview shows extraction order and the first
+15,000 usable characters without saving a result or calling Gemini. Analysis
+prompts for confirmation when text is truncated or the same effective CV text
+is already in the signed-in user's history for that specialty. Private mode
+skips the history duplicate check. Use **Tam hesabatı PDF kimi saxla** and
+the browser's **Save as PDF** option for scores, criteria, skill gaps,
+recommendations, and the attached roadmap when one exists.
+
+For scanned PDFs, install [Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html)
+on the application host, install the language packs for that host, and set
+`CV_OCR_COMMAND=tesseract` (or the full executable path on Windows) and
+`CV_OCR_LANGUAGES=aze+eng` in the backend runtime environment. The application
+renders and recognizes up to five scanned pages locally. OCR is off when the
+command is unset and does not send images to an OCR provider. It works best
+with clear printed text. Review the extracted text before analyzing a scan,
+especially when it contains handwriting.
+
 The redesigned CV form offers a private run. Its result bypasses the analysis
 history and result cache. CV text is still processed by Gemini after per-upload
 consent. The account privacy panel can block future CV requests, mask email

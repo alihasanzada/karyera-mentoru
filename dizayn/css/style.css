@@ -1051,6 +1051,19 @@ section[id] {
   inset: auto 0 0 auto;
 }
 
+#cv-preview-text {
+  max-height: 45vh;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+}
+
+#cv-preview-warning {
+  white-space: pre-line;
+}
+
 .plan-task-meta {
   display: block;
   margin-top: 2px;

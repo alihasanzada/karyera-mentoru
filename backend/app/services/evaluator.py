@@ -1,6 +1,6 @@
 import asyncio
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.models.schemas import (
     CategoryResult,
@@ -178,6 +178,8 @@ def assemble_evaluation(
 
     scored: list[Scored] = []
     for c in CRITERIA:
+        if c.id == "s_length" and pages <= 0:
+            c = replace(c, label="Uyğun mətn həcmi", fix="CV-ni qısalt və ən vacib məlumatları saxla.")
         if c.kind == "code":
             chk = code[c.id]
             scored.append(Scored(c, chk.ratio, chk.evidence, chk.fix_extra))

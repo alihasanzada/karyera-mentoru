@@ -329,7 +329,7 @@ async function signedInUser(me) {
 // Demo rejim mətnləri index.html-də qalır.
 const CV_PRIVACY_NOTE =
   "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Kabinetdə analizi, ona bağlı planı və analiz keşini silə bilərsən; ətraflı məlumat FAQ-dadır.";
-const CV_FILE_HINT = "Yalnız PDF, maksimum 5 MB. Analiz üçün serverə göndərilir — aşağıdakı məxfilik qeydinə bax.";
+const CV_FILE_HINT = "PDF və ya DOCX, maksimum 5 MB. PDF üçün maksimum 20 səhifə. Fayl serverə göndərilir.";
 const CV_PRIVACY_FAQ =
   "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Kabinetdə hər analizi və ona bağlı yol xəritəsini, tamamlanma qeydlərini və analiz keşini silə bilərsən. Hesabın və müstəqil mentor söhbətlərinin silinməsi bu əməliyyata daxil deyil; Gemini-dəki məlumatların silinməsinə zəmanət verilmir. Beta sınağında uydurma məlumatla hazırlanmış CV istifadə et.";
 
@@ -410,6 +410,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const cvForm = document.querySelector("#cv-form");
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#cv-file");
+const cvSource = document.querySelector("#cv-source");
+const cvPaste = document.querySelector("#cv-paste");
 const fileChip = document.querySelector("#file-chip");
 const fileNameEl = document.querySelector("#file-name");
 const fileSizeEl = document.querySelector("#file-size");
@@ -428,8 +430,10 @@ function formatSize(bytes) {
 
 // Faylı yoxla: xəta varsa mətnini qaytarır
 function validateFile(file) {
-  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-  if (!isPdf) return "Yalnız PDF faylı yükləmək olar.";
+  const name = file.name.toLowerCase();
+  if (!name.endsWith(".pdf") && !(apiMode && name.endsWith(".docx"))) {
+    return apiMode ? "Yalnız PDF və DOCX faylları qəbul olunur." : "Yalnız PDF faylı yükləmək olar.";
+  }
   if (file.size > MAX_FILE_SIZE) return `Fayl çox böyükdür (${formatSize(file.size)}). Maksimum 5 MB.`;
   return "";
 }
@@ -460,6 +464,35 @@ function clearFile() {
   fileChip.hidden = true;
   dropzone.hidden = false;
 }
+
+function selectCvSource() {
+  const paste = apiMode && cvSource.value === "text";
+  document.querySelector("#cv-file-field").hidden = paste;
+  document.querySelector("#cv-paste-field").hidden = !paste;
+  setFileError("");
+}
+
+function resetCvSource() {
+  clearFile();
+  cvPaste.value = "";
+  cvSource.value = "file";
+  selectCvSource();
+}
+
+function selectedCvSource() {
+  return apiMode && cvSource.value === "text" ? {text: cvPaste.value.trim()} : {file: selectedFile};
+}
+
+function cvRequestBody(source, fieldId, privateMode) {
+  const form = new FormData();
+  if (source.file) form.append("file", source.file);
+  else form.append("pasted_text", source.text);
+  form.append("field_id", fieldId);
+  if (privateMode) form.append("private_mode", "true");
+  return form;
+}
+
+cvSource.addEventListener("change", selectCvSource);
 
 fileInput.addEventListener("change", () => {
   if (fileInput.files[0]) setFile(fileInput.files[0]);
@@ -1531,6 +1564,7 @@ function planStats(entry) {
 function presentAnalysis(entry) {
   const full = withSkills(entry);
   document.querySelector("#result-title").textContent = entry.api ? "Analiz nəticəsi" : "Nümunə analiz nəticəsi";
+  document.querySelector("#cv-report-pdf").hidden = !entry.api;
   renderResult({ name: entry.file }, entry.majorName || entry.major, entry.scores, entry.date, entry.api ? entry.total : null);
   if (entry.api) {
     applyApiResult(entry);
@@ -1562,7 +1596,7 @@ function renderHistory(currentId) {
 }
 
 // ===== 5. CV Yoxla: real AI analizi (API rejimi) =====
-async function runApiAnalysis(file, fieldId) {
+async function runApiAnalysis(source, fieldId) {
   if (analyzeBtn.disabled) return;
   const epoch = accountEpoch;
   analyzeBtn.disabled = true;
@@ -1573,12 +1607,19 @@ async function runApiAnalysis(file, fieldId) {
 
   try {
     const privateMode = Boolean(document.querySelector("#cv-private")?.checked);
-    const form = new FormData();
-    form.append("file", file);
-    form.append("field_id", fieldId);
+    const form = cvRequestBody(source, fieldId, privateMode);
     form.append("consent", "true");
-    if (privateMode) form.append("private_mode", "true");
-    const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
+    form.append("require_review", "true");
+    const evaluate = () => api("/api/evaluate", {method: "POST", body: form}, 180000);
+    let data;
+    try {
+      data = await evaluate();
+    } catch (error) {
+      if (error.status !== 409 || error.detail?.code !== "cv-review") throw error;
+      if (epoch !== accountEpoch || !window.kmConfirmCvReview?.(error.detail)) return;
+      form.append("reviewed", "true");
+      data = await evaluate();
+    }
 
     if (epoch !== accountEpoch) return;
     const entry = fromEvaluation(data, data.evaluation_id);
@@ -1617,9 +1658,13 @@ cvForm.addEventListener("submit", async (event) => {
 
   let firstInvalid = null;
 
-  if (!selectedFile) {
-    setFileError("Əvvəlcə PDF formatında CV-ni yüklə.");
-    firstInvalid = fileInput;
+  const source = selectedCvSource();
+  if (!source.file && !source.text) {
+    if (apiMode && cvSource.value === "text") firstInvalid = cvPaste;
+    else {
+      setFileError(apiMode ? "PDF və ya DOCX formatında CV seç." : "Əvvəlcə PDF formatında CV-ni yüklə.");
+      firstInvalid = fileInput;
+    }
   }
 
   if (!majorSelect.value) {
@@ -1629,12 +1674,12 @@ cvForm.addEventListener("submit", async (event) => {
   }
 
   if (firstInvalid) {
-    showToast("Zəhmət olmasa CV faylını və ixtisası seç.", "error");
+    showToast(apiMode ? "CV mənbəyini və ixtisası seç." : "Zəhmət olmasa CV faylını və ixtisası seç.", "error");
     firstInvalid.focus();
     return;
   }
 
-  const file = selectedFile;
+  const file = source.file;
   const major = majorSelect.value;
 
   // API rejimi: analiz yalnız hesaba daxil olmuş istifadəçi üçündür (nəticə tarixçədə saxlanır)
@@ -1649,7 +1694,7 @@ cvForm.addEventListener("submit", async (event) => {
       document.querySelector("#cv-consent").focus();
       return;
     }
-    await runApiAnalysis(file, major);
+    await runApiAnalysis(source, major);
     return;
   }
 
@@ -1686,7 +1731,7 @@ cvForm.addEventListener("submit", async (event) => {
 
 resultReset.addEventListener("click", () => {
   result.hidden = true;
-  clearFile();
+  resetCvSource();
   cvForm.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   fileInput.focus({ preventScroll: true });
 });
@@ -2063,7 +2108,7 @@ document.addEventListener("click", (event) => {
 });
 
 function clearAccountState() {
-  for (const name of ["roadmap-workspace", "roadmap-library"]) {
+  for (const name of ["roadmap-workspace", "roadmap-library", "cv-preview"]) {
     const dialog = document.getElementById(name);
     if (dialog?.open) dialog.close();
   }
@@ -2095,7 +2140,7 @@ function clearAccountState() {
   profileOwner = null;
   profileForm.reset();
   profileForm.querySelector('button[type="submit"]').disabled = false;
-  clearFile();
+  resetCvSource();
   stopApiEvaluation?.();
   stopApiEvaluation = null;
   analyzeBtn.disabled = false;
@@ -3139,6 +3184,8 @@ document.querySelector("#to-top").addEventListener("click", () => {
   }
   document.querySelector("#cv-privacy-note").textContent = CV_PRIVACY_NOTE;
   document.querySelector("#cv-file-hint").textContent = CV_FILE_HINT;
+  document.querySelector("#cv-choose-file").textContent = "PDF və ya DOCX faylını seç";
+  fileInput.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
   document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
 

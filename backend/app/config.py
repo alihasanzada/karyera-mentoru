@@ -29,6 +29,8 @@ class Settings(BaseSettings):
     # Application
     app_name: str = "Karyera Mentoru"
     max_upload_mb: int = 5
+    cv_ocr_command: str = ""
+    cv_ocr_languages: str = "aze+eng"
     database_path: Path = BASE_DIR / "karyera.db"
     database_url: SecretStr = SecretStr("")
     render: bool = False  # Set automatically by Render.

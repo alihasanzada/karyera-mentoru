@@ -228,26 +228,13 @@
   byId("roadmap-pdf").onclick = () => {
     const plan = roadmap();
     if (!plan?.workspace || pending) return;
-    const frame = document.createElement("iframe");
-    frame.className = "roadmap-print-frame";
-    frame.title = translate("İnkişaf planı");
-    document.body.append(frame);
-    const doc = frame.contentDocument;
-    doc.title = frame.title;
-    doc.documentElement.lang = document.documentElement.lang;
-    const style = doc.createElement("style");
-    style.textContent = "body{font:12pt system-ui;color:#111}li{margin:.4em 0}p{margin:.25em 0}li.card{break-inside:avoid}@page{margin:18mm}";
-    doc.head.append(style);
-    const title = doc.createElement("h1");
-    title.textContent = frame.title;
-    const field = doc.createElement("p");
-    field.textContent = plan.field_name;
-    const calendar = doc.createElement("ol");
-    calendar.append(...calendarRows(plan.workspace, doc, true));
-    doc.body.append(title, field, calendar);
-    const printWindow = frame.contentWindow;
-    printWindow.addEventListener("afterprint", () => frame.remove(), {once: true});
-    printWindow.print();
+    window.kmPrintDocument(translate("İnkişaf planı"), doc => {
+      const field = doc.createElement("p");
+      field.textContent = plan.field_name;
+      const calendar = doc.createElement("ol");
+      calendar.append(...calendarRows(plan.workspace, doc, true));
+      doc.body.append(field, calendar);
+    });
   };
 
   byId("roadmap-library-open").onclick = async () => {

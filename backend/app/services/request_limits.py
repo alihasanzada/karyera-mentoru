@@ -9,7 +9,7 @@ AUTH_PATHS = {
     "/api/auth/logout-all",
     "/api/auth/login", "/api/auth/signup", "/api/auth/otp/verify", "/api/auth/otp/resend", "/api/auth/otp/cancel",
 }
-AI_PATHS = {"/api/evaluate", "/api/cv/analyze", "/api/match/analyze", "/api/mentor", "/api/chat"}
+AI_PATHS = {"/api/evaluate", "/api/evaluate/preview", "/api/cv/analyze", "/api/match/analyze", "/api/mentor", "/api/chat"}
 
 
 class BetaRequestLimits:
