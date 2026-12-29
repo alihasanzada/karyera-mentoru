@@ -9,12 +9,13 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorMessage, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences
+from app.db.db_models import AnalysisRecord, ApplicationRecord, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.history import _item as analysis_metadata
 from app.routers.profile import load_profile
 from app.services.login_activity import recent_logins
+from app.services.mentor_conversations import serialize_conversation, serialize_turn
 
 router = APIRouter(prefix="/api/account", tags=["Account"])
 
@@ -86,9 +87,20 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
             RoadmapRecord.client_id == client_id,
         ).order_by(RoadmapCompletion.roadmap_id, RoadmapCompletion.task_id)):
             completions.setdefault(roadmap_id, []).append(task_id)
-    mentor_messages = db.scalars(select(MentorMessage).where(
+    mentor_messages = db.execute(select(MentorMessage, MentorMessageMeta).outerjoin(
+        MentorMessageMeta, MentorMessageMeta.message_id == MentorMessage.id,
+    ).where(
         MentorMessage.user_id == user.id,
     ).order_by(MentorMessage.id)).all()
+    threads = {item["id"]: {**item, "turns": []}
+               for item in map(serialize_conversation, db.scalars(
+                   select(MentorConversation).where(MentorConversation.user_id == user.id)
+               ))}
+    for message, meta in mentor_messages:
+        identifier = (meta.conversation_id if meta else None) or 0
+        threads.setdefault(identifier, {**serialize_conversation(None), "turns": []})["turns"].append(
+            serialize_turn(message, meta),
+        )
     applications = db.scalars(select(ApplicationRecord).where(
         ApplicationRecord.client_id == client_id,
         ApplicationRecord.deleted_at.is_(None),
@@ -118,8 +130,9 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
         ],
         "mentor_conversations": [
             {"question": row.question, "answer": row.answer, "created_at": row.created_at.isoformat() + "Z"}
-            for row in mentor_messages
+            for row, _ in mentor_messages
         ],
+        "mentor_threads": list(threads.values()),
         "applications": [application_data(row) for row in applications],
     }
     return JSONResponse(jsonable_encoder(data), headers={

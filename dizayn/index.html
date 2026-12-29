@@ -35,7 +35,7 @@
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 
   <!-- Stillər -->
-  <link rel="stylesheet" href="css/style.css?v=cv-management-1">
+  <link rel="stylesheet" href="css/style.css?v=mentor-conversations-1">
   <link rel="stylesheet" href="css/yenilikler.css">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
@@ -1356,6 +1356,51 @@
     <button type="button" class="btn btn-primary btn-block" id="pay-done">Bağla</button>
   </dialog>
 
+  <dialog class="modal applications-modal" id="mentor-library" aria-labelledby="mentor-library-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="mentor-library-title">Mentor söhbətləri (temporary)</h2>
+      <button type="button" class="modal-close" id="mentor-library-close" aria-label="Bağla">×</button>
+    </div>
+    <p id="mentor-library-status" class="form-note" role="status"></p>
+    <div class="mentor-actions">
+      <button type="button" class="btn btn-primary" id="mentor-new">Yeni söhbət</button>
+      <button type="button" class="btn btn-ghost" id="mentor-export">Söhbəti endir</button>
+    </div>
+    <form id="mentor-search" class="auth-form">
+      <label>Söhbətləri axtar<input class="input" name="query" type="search" maxlength="120"></label>
+      <button class="btn btn-ghost" type="submit">Axtar</button>
+    </form>
+    <ul id="mentor-conversations" class="account-sessions-list"></ul>
+    <details id="mentor-preferences">
+      <summary>Açıq söhbətin ayarları</summary>
+      <form id="mentor-rename" class="auth-form">
+        <label>Söhbətin adı<input class="input" name="title" maxlength="120" required></label>
+        <button class="btn btn-ghost" type="submit">Adı saxla</button>
+      </form>
+      <form id="mentor-context" class="auth-form">
+        <label>CV konteksti<select class="input" name="analysis"></select></label>
+        <button class="btn btn-ghost" type="submit">Konteksti saxla</button>
+      </form>
+      <div class="mentor-actions">
+        <button type="button" class="btn btn-ghost" id="mentor-clear-context">Söhbət kontekstini təmizlə</button>
+        <button type="button" class="btn btn-ghost" id="mentor-delete">Söhbəti sil</button>
+      </div>
+    </details>
+  </dialog>
+
+  <dialog class="modal" id="mentor-report" aria-labelledby="mentor-report-title">
+    <div class="modal-head">
+      <h2 class="modal-title" id="mentor-report-title">Yanlış cavabı bildir (temporary)</h2>
+      <button type="button" class="modal-close" id="mentor-report-close" aria-label="Bağla">×</button>
+    </div>
+    <form class="auth-form" id="mentor-report-form">
+      <label>Problem nədir?<textarea class="input" name="reason" minlength="8" maxlength="500" required></textarea></label>
+      <p class="field-hint">Yalnız yazdığın izah göndərilir. Şəxsi məlumat daxil etmə.</p>
+      <p id="mentor-report-status" class="form-note" role="status"></p>
+      <button type="submit" class="btn btn-primary">Bildirişi göndər</button>
+    </form>
+  </dialog>
+
   <button type="button" class="chat-fab" id="chat-fab" aria-label="AI Mentor çatını aç" aria-expanded="false" aria-controls="chat-panel">
     <span class="chat-fab-icon" aria-hidden="true"><svg class="ico i-chat" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4 8.5 8.5 0 0 1-3.8-.9L3 21l1.9-5.7A8.4 8.4 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/></svg><svg class="ico i-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></span>
   </button>
@@ -1375,6 +1420,12 @@
       <button type="button" class="modal-close chat-close" id="chat-close" aria-label="Çatı bağla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
 
+    <div id="mentor-toolbar" class="mentor-actions" hidden>
+      <button type="button" class="chat-chip" id="mentor-library-open">Söhbətlər (temporary)</button>
+      <strong id="mentor-current-title"></strong>
+      <button type="button" class="chat-chip" id="mentor-stop" hidden>Cavabı dayandır</button>
+    </div>
+    <p id="mentor-chat-status" class="form-note" role="status" hidden></p>
     <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Mesajlar"></div>
 
     <!-- Tez sual düymələri js/chat-data.js faylından yaradılır -->
@@ -1394,7 +1445,8 @@
   <script src="js/specialty-search.js?v=i18n-1"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=cv-management-1"></script>
+  <script src="js/script.js?v=mentor-conversations-1"></script>
+  <script src="js/mentor-conversations.js"></script>
   <script src="js/print-document.js"></script>
   <script src="js/cv-management.js"></script>
   <script src="js/roadmap-workspace.js?v=cv-management-1"></script>
@@ -1402,7 +1454,7 @@
   <script src="js/account-sessions.js?v=login-activity-1"></script>
   <script src="js/applications.js?v=usability-1"></script>
   <script src="js/yenilikler.js?v=i18n-1"></script>
-  <script src="js/i18n-data.js?v=cv-management-1"></script>
+  <script src="js/i18n-data.js?v=mentor-conversations-1"></script>
   <script src="js/i18n.js?v=i18n-1"></script>
   <script src="js/usability.js"></script>
   <script src="js/privacy.js"></script>

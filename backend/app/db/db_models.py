@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text
+from sqlalchemy import Date, DateTime, ForeignKey, Index, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -111,6 +111,30 @@ class MentorMessage(Base):
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class MentorConversation(Base):
+    __tablename__ = "mentor_conversations"
+    __table_args__ = (UniqueConstraint("user_id", "is_default"), {"sqlite_autoincrement": True})
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+    is_default: Mapped[bool | None] = mapped_column(nullable=True)
+    title: Mapped[str] = mapped_column(String(120))
+    context_mode: Mapped[str] = mapped_column(String(12), default="auto")
+    evaluation_id: Mapped[int | None] = mapped_column(nullable=True)
+    context_after: Mapped[int] = mapped_column(default=0)
+    revision: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow, onupdate=_utcnow)
+
+
+class MentorMessageMeta(Base):
+    __tablename__ = "mentor_message_meta"
+
+    message_id: Mapped[int] = mapped_column(ForeignKey("mentor_messages.id", ondelete="CASCADE"), primary_key=True)
+    conversation_id: Mapped[int | None] = mapped_column(ForeignKey("mentor_conversations.id"), index=True)
+    rating: Mapped[int | None] = mapped_column(nullable=True)
+    reported: Mapped[bool] = mapped_column(default=False)
 
 
 class RoadmapCompletion(Base):

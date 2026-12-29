@@ -6,9 +6,10 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db
-from app.db.db_models import AnalysisRecord, ApplicationRecord, MentorMessage, PrivacyPreferences, User
+from app.db.db_models import AnalysisRecord, ApplicationRecord, PrivacyPreferences, User
 from app.deps import current_user
 from app.routers.cv import CV_CONSENT_VERSION
+from app.services.mentor_conversations import empty_conversations
 from app.services.privacy import delete_owned_history, lock_account, prune_account
 
 router = APIRouter(prefix="/api/account/privacy", tags=["Privacy"])
@@ -83,7 +84,7 @@ def delete_data(data: DataSelection, response: Response, user: User = Depends(cu
         ids = list(db.scalars(select(AnalysisRecord.id).where(AnalysisRecord.client_id == client_id)))
         removed["analyses"] = delete_owned_history(db, client_id, ids)
     if "mentor" in data.categories:
-        removed["mentor"] = db.execute(delete(MentorMessage).where(MentorMessage.user_id == user_id)).rowcount
+        removed["mentor"] = empty_conversations(db, user_id)
     if "applications" in data.categories:
         removed["applications"] = db.execute(delete(ApplicationRecord).where(
             ApplicationRecord.client_id == client_id,

@@ -27,7 +27,7 @@ class BetaRequestLimits:
 
         if request.method == "POST":
             is_auth = path in AUTH_PATHS
-            is_ai = path in AI_PATHS or path.startswith("/api/roadmap/")
+            is_ai = path in AI_PATHS or path.startswith(("/api/roadmap/", "/api/mentor/conversations"))
             is_support = path == "/api/support"
             if is_auth or is_ai or is_support:
                 category, limit = ("support", 5) if is_support else ("auth", 12) if is_auth else ("ai", 10)

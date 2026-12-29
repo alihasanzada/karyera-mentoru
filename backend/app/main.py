@@ -54,6 +54,7 @@ async def lifespan(app: FastAPI):
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()
+    app.state.mentor_pending = set()
     stop_cleanup = asyncio.Event()
     cleanup = asyncio.create_task(maintain_retained_data(stop_cleanup)) if engine.url.database != ":memory:" else None
     try:
@@ -98,6 +99,8 @@ async def apply_http_policies(request, call_next):
         # Revalidate the entry point so it discovers the current API client after a deploy.
         response.headers["Cache-Control"] = "no-cache"
     elif request.url.path.startswith("/api/roadmap/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    elif request.url.path.startswith("/api/mentor/"):
         response.headers["Cache-Control"] = "private, no-store"
     return response
 

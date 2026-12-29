@@ -2834,6 +2834,42 @@ body:has(.modal[open]) {
   background: var(--bg);
 }
 
+.mentor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#mentor-toolbar, #mentor-chat-status {
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.mentor-actions .chat-chip, #mentor-conversations .chat-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#mentor-library details {
+  margin-top: 12px;
+}
+
+#mentor-library .auth-form, #mentor-report .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 10px;
+}
+
+.mentor-turn-actions summary {
+  cursor: pointer;
+  font-size: .85em;
+}
+
+.mentor-turn-actions [aria-pressed="true"], #mentor-conversations [aria-current="true"] {
+  border-color: var(--primary-light);
+}
+
 .msg {
   max-width: 85%;
   padding: 10px 14px;

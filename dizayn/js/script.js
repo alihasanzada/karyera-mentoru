@@ -228,6 +228,9 @@ async function api(path, options = {}, timeoutMs = 60000) {
   const owner = apiUser;
   const epoch = accountEpoch;
   const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (options.signal?.aborted) stop();
+  else options.signal?.addEventListener("abort", stop, {once: true});
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(path, { credentials: "same-origin", ...options, signal: controller.signal });
@@ -261,6 +264,7 @@ async function api(path, options = {}, timeoutMs = 60000) {
     throw new ApiError("Serverə qoşulmaq alınmadı. Bağlantını yoxla.", 0);
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -2833,16 +2837,9 @@ const CHAT_TEXT_MAX = 1000;
 const chatSub = document.querySelector("#chat-sub");
 const chatChips = document.querySelector("#chat-chips");
 const chatSend = chatForm.querySelector(".chat-send");
-let chatHistoryLoaded = false;
-let chatHistoryRequest = null;
-let chatBusy = false;
-let chatVersion = 0;
 
 function resetChat() {
-  chatVersion += 1;
-  chatHistoryLoaded = false;
-  chatHistoryRequest = null;
-  chatBusy = false;
+  window.kmMentor?.reset();
   chatStarted = false;
   chatForm.reset();
   chatSend.disabled = false;
@@ -2971,32 +2968,9 @@ function updateChatMode() {
   else chatSub.textContent = "Demo · AI deyil, hazır cavablar";
 }
 
-async function restoreMentorHistory() {
-  if (!apiUser || chatHistoryLoaded) return;
-  if (chatHistoryRequest) return chatHistoryRequest;
-
-  const version = chatVersion;
-  chatHistoryRequest = (async () => {
-    try {
-      const history = await api("/api/mentor/history");
-      if (version !== chatVersion) return;
-      history.forEach((turn) => {
-        addMessage("user", turn.question);
-        addMessage("bot", turn.answer);
-      });
-      chatHistoryLoaded = true;
-    } catch (err) {
-      if (version === chatVersion) showToast(err.message, "error");
-    } finally {
-      if (version === chatVersion) chatHistoryRequest = null;
-    }
-  })();
-  return chatHistoryRequest;
-}
-
 async function sendQuestion(text) {
   const question = text.trim().slice(0, CHAT_TEXT_MAX);
-  if (!question || chatBusy) return;
+  if (!question) return;
   updateChatMode();
   if (!chatUsesAI()) {
     chatInput.value = "";
@@ -3004,33 +2978,7 @@ async function sendQuestion(text) {
     addMessage("bot", { ...findAnswer(question), note: "Nümunə cavab · hazır məsləhət" });
     return;
   }
-  const version = chatVersion;
-  chatBusy = true;
-  chatSend.disabled = true;
-  await restoreMentorHistory();
-  if (version !== chatVersion) return;
-  chatInput.value = "";
-  addMessage("user", question);
-  const status = showTyping();
-  try {
-    const reply = await sendJson("/api/mentor", {
-      question,
-      evaluation_id: currentAnalysis && !currentAnalysis.private ? Number(currentAnalysis.id) : null,
-    }, "POST", 180000);
-    if (version !== chatVersion) return;
-    status.remove();
-    addMessage("bot", reply.answer);
-  } catch (error) {
-    if (version !== chatVersion) return;
-    status.remove();
-    addMessage("bot", error.message);
-    if (!chatInput.value) chatInput.value = question;
-  } finally {
-    if (version === chatVersion) {
-      chatBusy = false;
-      chatSend.disabled = false;
-    }
-  }
+  return window.kmMentor?.send(question);
 }
 
 function toggleChat(open) {
@@ -3049,7 +2997,7 @@ function toggleChat(open) {
       const note = chatUsesAI() ? "" : "Hazırda demo rejimdəyəm: AI ilə yox, açar sözlərə görə hazır məsləhətlərlə cavab verirəm. Yazdıqların heç yerə göndərilmir.";
       addMessage("bot", { text: greeting, note });
     }
-    restoreMentorHistory();
+    window.kmMentor?.open();
     chatInput.focus();
   }
 }
