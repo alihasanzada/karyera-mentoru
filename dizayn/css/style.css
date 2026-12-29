@@ -988,6 +988,25 @@ section[id] {
   color: var(--muted);
 }
 
+#plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+#plan-actions .btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#plan-action-status:empty {
+  display: none;
+}
+
 .plan-task-meta {
   display: block;
   margin-top: 2px;

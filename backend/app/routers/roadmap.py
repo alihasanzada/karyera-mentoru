@@ -3,15 +3,17 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.db.database import get_db, upsert
-from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord
-from app.deps import get_client_id
+from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord, User
+from app.deps import current_user, get_client_id
 from app.models.schemas import (
     CompletionUpdate, EvaluationResponse, LegacyRoadmapOutput, RoadmapLLMOutput, RoadmapResponse,
 )
 from app.services.roadmap import build_response, generate_roadmap_plan, read_plan
+from app.services.privacy import ensure_current_policy, start_cv
 
 router = APIRouter(prefix="/api/roadmap", tags=["Roadmap"])
 EVALUATION_NOT_FOUND = "Qiymətləndirmə tapılmadı."
+ROADMAP_NOT_FOUND = "Saxlanmış plan tapılmadı."
 
 
 def load_evaluation(db: Session, client_id: str, evaluation_id: int) -> EvaluationResponse:
@@ -117,6 +119,66 @@ def _lock_evaluation(db: Session, client_id: str, evaluation_id: int) -> None:
     ).values(id=AnalysisRecord.id))
     if not cursor.rowcount:
         raise HTTPException(404, EVALUATION_NOT_FOUND)
+
+
+def _saved_plan(db: Session, client_id: str, evaluation_id: int):
+    record = _find_record(db, client_id, evaluation_id)
+    if record is None or (plan := read_plan(record.llm_json)) is None:
+        raise HTTPException(404, ROADMAP_NOT_FOUND)
+    return record, plan
+
+
+def _clear_completions(db: Session, roadmap_id: int) -> None:
+    db.execute(delete(RoadmapCompletion).where(RoadmapCompletion.roadmap_id == roadmap_id))
+
+
+@router.delete("/{evaluation_id}/progress", response_model=RoadmapResponse)
+def reset_progress(evaluation_id: int, client_id: str = Depends(get_client_id),
+                   db: Session = Depends(get_db)):
+    _lock_evaluation(db, client_id, evaluation_id)
+    evaluation = load_evaluation(db, client_id, evaluation_id)
+    record, plan = _saved_plan(db, client_id, evaluation_id)
+    response = build_response(evaluation_id, evaluation, plan)
+    _clear_completions(db, record.id)
+    db.commit()
+    return response
+
+
+@router.post("/{evaluation_id}/regenerate", response_model=RoadmapResponse)
+async def regenerate_roadmap(evaluation_id: int, request: Request, user: User = Depends(current_user),
+                             db: Session = Depends(get_db)):
+    user_id = user.id
+    client_id = f"user-{user_id}"
+    bind = db.get_bind()
+    db.rollback()
+
+    async def generate() -> RoadmapResponse:
+        with Session(bind=bind) as writer:
+            return await _replace_plan(writer, user_id, client_id, evaluation_id)
+
+    return await request.app.state.roadmaps.run((bind, client_id, evaluation_id, "regenerate"), generate)
+
+
+async def _replace_plan(db: Session, user_id: int, client_id: str, evaluation_id: int) -> RoadmapResponse:
+    evaluation = load_evaluation(db, client_id, evaluation_id)
+    record, plan = _saved_plan(db, client_id, evaluation_id)
+    if isinstance(plan, LegacyRoadmapOutput):
+        raise HTTPException(409, "Əvvəlki 30/60/90 günlük plan saxlanılır və yenidən yaradılmır.")
+    policy = start_cv(db, user_id)
+    previous = (record.id, record.llm_json, _completed_ids(db, record.id))
+    db.rollback()
+
+    replacement = await generate_roadmap_plan(evaluation)
+    response = build_response(evaluation_id, evaluation, replacement)
+    ensure_current_policy(db, user_id, policy, writing=True)
+    _lock_evaluation(db, client_id, evaluation_id)
+    record, _ = _saved_plan(db, client_id, evaluation_id)
+    if previous != (record.id, record.llm_json, _completed_ids(db, record.id)):
+        raise HTTPException(409, "Plan dəyişib. Son vəziyyəti yoxla və yenidən cəhd et.")
+    _clear_completions(db, record.id)
+    record.llm_json = replacement.model_dump_json()
+    db.commit()
+    return response
 
 
 @router.put("/{evaluation_id}/tasks/{task_id}", response_model=RoadmapResponse)

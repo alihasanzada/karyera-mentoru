@@ -1052,6 +1052,10 @@ function renderSkills(analysis) {
 
 // ===== 5. CV Yoxla — Tab 3: 7/14/21 günlük plan =====
 const planDaysEl = document.querySelector("#plan-days");
+const planActions = document.querySelector("#plan-actions");
+const planReset = document.querySelector("#plan-reset");
+const planRegenerate = document.querySelector("#plan-regenerate");
+const planActionStatus = document.querySelector("#plan-action-status");
 const planProgressText = document.querySelector("#plan-progress-text");
 const planProgressBar = document.querySelector("#plan-progress-bar");
 const segments = document.querySelectorAll(".segment");
@@ -1154,19 +1158,23 @@ function loadApiRoadmap(id) {
   return read;
 }
 
-async function generateApiPlan(analysis) {
+async function writeApiPlan(analysis, action, message) {
   const epoch = accountEpoch;
   if (!apiUser || roadmapWrites.has(analysis.id)) return;
   roadmapWrites.add(analysis.id);
+  roadmapReads.delete(analysis.id);
   renderApiPlan(analysis);
   try {
-    const roadmap = await api(`/api/roadmap/${analysis.id}`, { method: "POST" }, 180000);
+    const roadmap = await action();
     if (epoch !== accountEpoch) return;
     roadmapReads.delete(analysis.id);
     apiRoadmaps.set(analysis.id, roadmap);
-    showToast("21 günlük plan hazırdır!", "success");
+    if (message) showToast(message, "success");
   } catch (error) {
-    if (epoch === accountEpoch) showToast(error.message, "error");
+    if (epoch === accountEpoch) {
+      if (error.status === 409 || error.status === 404) apiRoadmaps.delete(analysis.id);
+      showToast(error.message, "error");
+    }
   } finally {
     if (epoch === accountEpoch) {
       roadmapWrites.delete(analysis.id);
@@ -1175,8 +1183,32 @@ async function generateApiPlan(analysis) {
   }
 }
 
+function generateApiPlan(analysis) {
+  return writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}`, {method: "POST"}, 180000),
+    "21 günlük plan hazırdır!");
+}
+
+planReset.addEventListener("click", () => {
+  const analysis = currentAnalysis;
+  if (!analysis?.api || !apiRoadmaps.get(analysis.id)?.completed_task_ids?.length ||
+      roadmapWrites.has(analysis.id) ||
+      !confirmUi("Bu planın bütün tamamlanma işarələri silinsin? Tapşırıqlar saxlanılacaq.")) return;
+  writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}/progress`, {method: "DELETE"}),
+    "Planın irəliləyişi sıfırlandı.");
+});
+
+planRegenerate.addEventListener("click", () => {
+  const analysis = currentAnalysis;
+  const roadmap = analysis?.api && apiRoadmaps.get(analysis.id);
+  if (!roadmap?.generated || roadmap.format === "legacy_weekly" || roadmapWrites.has(analysis.id) ||
+      !confirmUi("AI yeni plan hazırlasın? Uğurlu olduqda mövcud plan və irəliləyiş əvəz olunacaq.")) return;
+  writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}/regenerate`, {method: "POST"}, 180000),
+    "Yeni plan hazırdır!");
+});
+
 async function renderApiPlan(analysis) {
   if (analysis.private) {
+    planActions.hidden = true;
     planMessage("Şəxsi analiz üçün inkişaf planı saxlanmır.");
     updatePlanProgress(0, 0);
     return;
@@ -1187,6 +1219,7 @@ async function renderApiPlan(analysis) {
   });
 
   const roadmap = apiRoadmaps.get(analysis.id);
+  planActions.hidden = !roadmap?.generated;
   if (!roadmap) {
     const epoch = accountEpoch;
     planMessage("Plan yüklənir…");
@@ -1209,6 +1242,11 @@ async function renderApiPlan(analysis) {
   }
 
   const legacy = roadmap.format === "legacy_weekly";
+  const writing = roadmapWrites.has(analysis.id);
+  planReset.disabled = writing || !roadmap.completed_task_ids?.length;
+  planRegenerate.hidden = legacy;
+  planRegenerate.disabled = writing;
+  planActionStatus.textContent = writing ? "Plan yenilənir…" : "";
   document.querySelector(".segmented").hidden = legacy;
 
   // Plan hələ yaradılmayıb — AI ilə yaratmaq düyməsi
@@ -1293,6 +1331,7 @@ async function renderApiPlan(analysis) {
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = checked.has(id);
+        box.disabled = writing;
         box.dataset.task = id;
         const span = document.createElement("span");
         span.textContent = `${task.title} — ${task.details}`;
@@ -1313,6 +1352,7 @@ async function renderApiPlan(analysis) {
 }
 
 function renderPlan(analysis) {
+  planActions.hidden = true;
   if (analysis.api) {
     renderApiPlan(analysis);
     return;
@@ -1366,21 +1406,10 @@ planDaysEl.addEventListener("change", async (event) => {
 
   if (currentAnalysis.api) {
     const analysis = currentAnalysis;
-    const epoch = accountEpoch;
     const box = event.target;
-    boxes.forEach((input) => { input.disabled = true; });
-    try {
-      const updated = await sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
-        { completed: box.checked }, "PUT");
-      if (epoch !== accountEpoch) return;
-      roadmapReads.delete(analysis.id);
-      apiRoadmaps.set(analysis.id, updated);
-    } catch (error) {
-      if (epoch === accountEpoch) showToast(error.message, "error");
-    } finally {
-      if (currentAnalysis === analysis) renderApiPlan(analysis);
-    }
-    return;
+    const completed = box.checked;
+    return writeApiPlan(analysis, () => sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
+      { completed }, "PUT"));
   } else {
     const done = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.index));
     writeStorage(planKey(currentAnalysis, currentAnalysis.planDays), JSON.stringify(done));

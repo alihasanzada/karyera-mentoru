@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from google import genai
 from google.genai import types
 from fastapi.testclient import TestClient
@@ -154,6 +155,77 @@ def test_plan_progress_isolation_and_legacy_preservation(api, evaluation, monkey
     assert client.delete(f"/api/history/{daily_id}", cookies=first).status_code == 200
     with factory() as db:
         assert db.scalars(select(RoadmapCompletion)).all() == []
+
+
+def test_roadmap_reset_and_regeneration_preserve_plan_until_success(api, evaluation, monkeypatch):
+    client, factory = api
+    owner = signup(client, "roadmap-actions@example.com")
+    other = signup(client, "roadmap-actions-other@example.com")
+    with factory() as db:
+        daily = history.save_record(db, "user-1", "evaluation", "cv.pdf", evaluation)
+        weekly = history.save_record(db, "user-1", "evaluation", "old.pdf", evaluation)
+        for record_id, payload in ((daily, plan_payload("day", (1, 8, 15))), (weekly, plan_payload("week", (1, 5, 9)))):
+            db.add(RoadmapRecord(client_id="user-1", evaluation_id=record_id, llm_json=json.dumps(payload)))
+        db.commit()
+    base = f"/api/roadmap/{daily}"
+    legacy = f"/api/roadmap/{weekly}"
+    task = f"{base}/tasks/foundation-0"
+    generator = AsyncMock(side_effect=[
+        HTTPException(503, "Service unavailable"),
+        RoadmapLLMOutput.model_validate(plan_payload("day", (3, 10, 17))),
+    ])
+    monkeypatch.setattr(roadmap, "generate_roadmap_plan", generator)
+
+    assert client.put(task, cookies=owner, json={"completed": True}).status_code == 200
+    original = client.get(base, cookies=owner).json()
+    assert client.delete(f"{base}/progress", cookies=other).status_code == 404
+    assert client.post(f"{base}/regenerate", cookies=other).status_code == 404
+    for _ in range(2):
+        response = client.delete(f"{base}/progress", cookies=owner)
+        assert response.status_code == 200
+        assert response.json() == {**original, "completed_task_ids": []}
+    assert client.delete(f"{legacy}/progress", cookies=owner).json()["format"] == "legacy_weekly"
+    assert client.post(f"{legacy}/regenerate", cookies=owner).status_code == 409
+    assert client.put(task, cookies=owner, json={"completed": True}).status_code == 200
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 503
+    assert client.get(base, cookies=owner).json() == original
+
+    updated = client.post(f"{base}/regenerate", cookies=owner)
+    assert updated.status_code == 200
+    assert updated.json()["completed_task_ids"] == []
+    assert updated.json()["roadmap"][0]["tasks"][0]["day"] == 3
+    assert client.get(base, cookies=owner).json() == updated.json()
+    assert generator.await_count == 2
+
+
+def test_roadmap_regeneration_rejects_new_progress_and_disabled_consent(api, evaluation, monkeypatch):
+    client, factory = api
+    owner = signup(client, "roadmap-stale@example.com")
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "cv.pdf", evaluation)
+        record = RoadmapRecord(client_id="user-1", evaluation_id=identifier,
+                               llm_json=json.dumps(plan_payload("day", (1, 8, 15))))
+        db.add(record)
+        db.flush()
+        roadmap_id = record.id
+        db.commit()
+
+    async def complete_while_waiting(_evaluation):
+        with factory() as db:
+            db.add(RoadmapCompletion(roadmap_id=roadmap_id, task_id="foundation-0"))
+            db.commit()
+        return RoadmapLLMOutput.model_validate(plan_payload("day", (3, 10, 17)))
+
+    generator = AsyncMock(side_effect=complete_while_waiting)
+    monkeypatch.setattr(roadmap, "generate_roadmap_plan", generator)
+    base = f"/api/roadmap/{identifier}"
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 409
+    assert client.get(base, cookies=owner).json()["completed_task_ids"] == ["foundation-0"]
+    assert client.put("/api/account/privacy", cookies=owner, json={
+        "allow_cv_processing": False, "mask_contacts": False, "retention_days": None,
+    }).status_code == 200
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 403
+    generator.assert_awaited_once()
 
 
 def test_roadmap_requires_an_owned_evaluation_record(api, evaluation):
