@@ -1,14 +1,54 @@
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 
-from app.db.db_models import LoginSession, User
+from app.db.db_models import LoginActivity, LoginSession, User
 from app.db.session_migration import add_session_metadata
 from auth_helpers import verify_login
 from test_account_otp import CREDENTIALS, SIGNUP, database_client
 
 PATH = "/api/account/sessions"
+ACTIVITY = "/api/account/login-activity"
+
+
+def test_login_activity_is_bounded_private_and_preserved_after_logout(tmp_path):
+    other = {**SIGNUP, "email": "other-activity@example.test"}
+    with database_client(tmp_path / "activity.db") as (client, factory):
+        assert client.get(ACTIVITY).status_code == 401
+        for entry in (SIGNUP, other):
+            assert client.post("/api/auth/signup", json=entry).status_code == 201
+        verify_login(client, {"email": other["email"], "password": other["password"]})
+        other_cookie = client.cookies.get("session")
+        with factory() as db:
+            owner_id = db.scalar(select(User.id).where(User.email == SIGNUP["email"]))
+            db.add_all([
+                LoginActivity(user_id=owner_id, started_at=datetime(2025, 1, day))
+                for day in range(1, 23)
+            ])
+            db.commit()
+
+        client.headers["User-Agent"] = "Example (iPhone; Mobile) private-agent-text"
+        response = verify_login(client, CREDENTIALS)
+        assert "Max-Age=604800" in response.headers["set-cookie"]
+        assert "HttpOnly" in response.headers["set-cookie"]
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.get(ACTIVITY).status_code == 401
+
+        client.headers["User-Agent"] = "Example (Windows NT) private-agent-text"
+        verify_login(client, CREDENTIALS)
+        response = client.get(ACTIVITY)
+        assert response.headers["cache-control"] == "private, no-store"
+        rows = response.json()
+        assert len(rows) == 20
+        assert [entry["device_kind"] for entry in rows[:2]] == ["desktop", "mobile"]
+        assert all(set(entry) == {"started_at", "device_kind"} for entry in rows)
+        assert client.get("/api/account/export").json()["login_activity"] == rows
+        with factory() as db:
+            assert db.scalar(select(func.count()).select_from(LoginActivity).where(LoginActivity.user_id == owner_id)) == 20
+        client.cookies.clear()
+        client.cookies.set("session", other_cookie)
+        assert len(client.get(ACTIVITY).json()) == 1
 
 
 def test_list_and_revoke_only_owned_unexpired_sessions(tmp_path):

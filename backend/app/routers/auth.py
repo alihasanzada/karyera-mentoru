@@ -20,6 +20,7 @@ from app.deps import VERIFIED_SESSION_PREFIX, current_user
 from app.models.schemas import ProfileInput
 from app.routers.profile import load_profile, store_profile
 from app.services import login_otp
+from app.services.login_activity import record_login
 from app.services.matcher import ROLES
 
 router = APIRouter(prefix="/api/auth", tags=["Auth"])
@@ -142,8 +143,10 @@ def _login(response: Response, request: Request, db: Session, user: User, *, otp
     account = _public(user, load_profile(db, user.id))
     started_at = datetime.now(timezone.utc).replace(tzinfo=None)
     expires_at = started_at + timedelta(days=SESSION_DAYS)
+    device_kind = _device_kind(request.headers.get("user-agent", ""))
+    record_login(db, user.id, started_at, device_kind)
     db.add(LoginSession(token_hash=sha256(token.encode()).hexdigest(), user_id=user.id, expires_at=expires_at,
-                        started_at=started_at, device_kind=_device_kind(request.headers.get("user-agent", ""))))
+                        started_at=started_at, device_kind=device_kind))
     db.commit()
     response.set_cookie("session", token, max_age=SESSION_DAYS * 86400,
                         httponly=True, secure=settings.render or request.url.scheme == "https",

@@ -2,6 +2,9 @@
   const panel = document.querySelector("#sessions-modal");
   const list = document.querySelector("#sessions-list");
   const status = document.querySelector("#sessions-status");
+  const activity = document.querySelector("#login-activity");
+  const activityList = document.querySelector("#login-activity-list");
+  const activityStatus = document.querySelector("#login-activity-status");
   const devices = new Map([["mobile", "Mobil cihaz"], ["tablet", "Planşet"], ["desktop", "Kompüter"]]);
   let view = 0;
 
@@ -57,6 +60,9 @@
     const epoch = accountEpoch;
     const active = () => panel.open && view === openView && epoch === accountEpoch;
     list.replaceChildren();
+    activity.open = false;
+    activityList.replaceChildren();
+    activityStatus.textContent = "";
     status.textContent = "Yüklənir…";
     panel.showModal();
     try {
@@ -66,6 +72,31 @@
       status.textContent = sessions.length ? "" : "Aktiv sessiya tapılmadı.";
     } catch (error) {
       if (active()) status.textContent = error.message;
+    }
+  });
+  let activityRequest = 0;
+  activity.addEventListener("toggle", async () => {
+    const request = ++activityRequest;
+    if (!activity.open || !panel.open || !getCurrentUser()) return;
+    const openView = view;
+    const epoch = accountEpoch;
+    const active = () => activity.open && panel.open && view === openView &&
+      epoch === accountEpoch && request === activityRequest;
+    activityList.replaceChildren();
+    activityStatus.textContent = "Yüklənir…";
+    try {
+      const entries = await api("/api/account/login-activity");
+      if (!active()) return;
+      activityList.replaceChildren(...entries.map(entry => {
+        const card = element("li", "");
+        card.className = "card";
+        card.append(element("strong", devices.get(entry.device_kind) || "Cihaz məlum deyil"),
+          dateLine("Giriş vaxtı", entry.started_at));
+        return card;
+      }));
+      activityStatus.textContent = entries.length ? "" : "Giriş qeydi tapılmadı.";
+    } catch (error) {
+      if (active()) activityStatus.textContent = error.message;
     }
   });
   document.querySelector("#sessions-close").addEventListener("click", () => panel.close());

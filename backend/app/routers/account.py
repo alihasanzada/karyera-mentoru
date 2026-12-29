@@ -14,6 +14,7 @@ from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.history import _item as analysis_metadata
 from app.routers.profile import load_profile
+from app.services.login_activity import recent_logins
 
 router = APIRouter(prefix="/api/account", tags=["Account"])
 
@@ -59,6 +60,12 @@ def revoke_session(session_id: str, response: Response, login: LoginSession = De
     return {"ok": True}
 
 
+@router.get("/login-activity")
+def list_login_activity(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    response.headers["Cache-Control"] = "private, no-store"
+    return recent_logins(db, user.id)
+
+
 @router.get("/export")
 def export_account(user: User = Depends(current_user), db: Session = Depends(get_db)):
     client_id = f"user-{user.id}"
@@ -89,6 +96,7 @@ def export_account(user: User = Depends(current_user), db: Session = Depends(get
     data = {
         "version": 1,
         "account": {"email": user.email, "created_at": user.created_at.isoformat() + "Z"},
+        "login_activity": recent_logins(db, user.id),
         "profile": load_profile(db, user.id).model_dump(mode="json"),
         "preferences": json.loads(preferences.value_json) if preferences else None,
         "privacy": None if privacy is None else {
