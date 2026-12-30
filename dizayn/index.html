@@ -8,23 +8,7 @@
   <meta name="theme-color" content="#F7F5F0">
 
   <!-- Tema səhifə çəkilməmişdən əvvəl tətbiq olunsun (ağ "parıltı" olmasın) -->
-  <script>
-    (function () {
-      try {
-        var tema = localStorage.getItem("tema");
-        if (tema === "dark" || (!tema && window.matchMedia("(prefers-color-scheme: dark)").matches)) {
-          document.documentElement.setAttribute("data-theme", "dark");
-        }
-        // Seçilmiş dil AZ deyilsə, tərcümə bitənə qədər səhifəni gizlət (Azərbaycan mətni bir anlıq görünməsin)
-        var dil = localStorage.getItem("dil");
-        if (dil === "en" || dil === "ru") {
-          document.documentElement.lang = dil;
-          document.documentElement.classList.add("i18n-pending");
-          setTimeout(function () { document.documentElement.classList.remove("i18n-pending"); }, 1500);
-        }
-      } catch (error) {}
-    })();
-  </script>
+  <script src="js/display-preferences.js"></script>
 
   <!-- Brauzer tabındakı ikon -->
   <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -107,12 +91,12 @@
     </div>
   </header>
   <div class="container usability-notices" aria-live="polite">
-    <p id="offline-notice" class="demo-warning" hidden>İnternet bağlantısı yoxdur. (temporary)</p>
-    <p id="session-notice" class="demo-warning" hidden>Sessiyanın vaxtı bitmək üzrədir. (temporary)</p>
+    <p id="offline-notice" class="demo-warning" hidden>İnternet bağlantısı yoxdur. (TEMPORARY)</p>
+    <p id="session-notice" class="demo-warning" hidden>Sessiyanın vaxtı bitmək üzrədir. (TEMPORARY)</p>
   </div>
 
   <aside class="card usability-onboarding" id="usability-onboarding" hidden aria-labelledby="onboarding-heading">
-    <h2 id="onboarding-heading">İlk addımlar (temporary)</h2>
+    <h2 id="onboarding-heading">İlk addımlar (TEMPORARY)</h2>
     <p>İxtisasını seç, CV-ni yüklə və nəticəni şəxsi kabinetdə aç. İnkişaf planı növbəti addımları göstərir.</p>
     <a class="btn btn-primary" href="#cv-yoxla">CV yoxla</a>
     <button type="button" class="btn btn-ghost" id="onboarding-dismiss">Bağla</button>
@@ -160,8 +144,8 @@
           <!-- Analiz tarixçəsi -->
           <article class="card cabinet-card">
             <h3>Analiz tarixçəsi</h3>
-            <form class="field-row cabinet-history-controls" id="cabinet-history-controls" aria-label="Tarixçə filtrləri (temporary)" hidden>
-              <p class="field-hint">Tarixçə filtrləri (temporary)</p>
+            <form class="field-row cabinet-history-controls" id="cabinet-history-controls" aria-label="Tarixçə filtrləri (TEMPORARY)" hidden>
+              <p class="field-hint">Tarixçə filtrləri (TEMPORARY)</p>
               <label>Fayl və ya ixtisas axtar
                 <input class="input" id="cabinet-history-search" type="search" maxlength="255">
               </label>
@@ -183,17 +167,17 @@
                   <option value="lowest">Ən aşağı bal</option>
                 </select>
               </label>
-              <label class="field-hint"><input id="cabinet-history-favorites" type="checkbox"> Yalnız sevimlilər (temporary)</label>
+              <label class="field-hint"><input id="cabinet-history-favorites" type="checkbox"> Yalnız sevimlilər (TEMPORARY)</label>
             </form>
             <div id="history-selection-controls" hidden>
-              <button type="button" class="btn btn-ghost" id="history-compare" aria-describedby="history-compare-hint" disabled>Analizləri müqayisə et (temporary)</button>
-              <button type="button" class="btn btn-ghost" id="history-selection-review" disabled>Seçilənləri nəzərdən keçir (temporary)</button>
+              <button type="button" class="btn btn-ghost" id="history-compare" aria-describedby="history-compare-hint" disabled>Analizləri müqayisə et (TEMPORARY)</button>
+              <button type="button" class="btn btn-ghost" id="history-selection-review" disabled>Seçilənləri nəzərdən keçir (TEMPORARY)</button>
               <output id="history-selection-count" aria-label="Seçilən analizlərin sayı">0</output>
               <p class="field-hint" id="history-compare-hint">Müqayisə üçün iki analiz seç.</p>
             </div>
             <p class="field-hint" id="cabinet-history-no-match" role="status" hidden>Uyğun analiz tapılmadı.</p>
-            <button class="btn btn-ghost" id="roadmap-library-open" type="button">Saxlanmış planlar (temporary)</button>
-            <button class="btn btn-ghost" type="button" id="retry-history" hidden>Tarixçəni yenidən yüklə (temporary)</button>
+            <button class="btn btn-ghost" id="roadmap-library-open" type="button">Saxlanmış planlar (TEMPORARY)</button>
+            <button class="btn btn-ghost" type="button" id="retry-history" hidden>Tarixçəni yenidən yüklə (TEMPORARY)</button>
             <div class="table-wrap" id="cabinet-table-wrap" tabindex="0" role="region" aria-label="CV analiz tarixçəsi">
               <table class="history-table cabinet-table">
                 <thead>
@@ -258,13 +242,13 @@
               <button type="button" id="profile-suggest" class="btn btn-ghost beta-only">Son CV-dən bacarıqları təklif et</button>
               <button type="submit" class="btn btn-primary btn-block">Yadda saxla</button>
             </form>
-            <button type="button" class="btn btn-ghost btn-block" id="preferences-open">Ayarlar (temporary)</button>
-            <button type="button" class="btn btn-ghost btn-block" id="privacy-open">Məxfilik və məlumatlar (temporary)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="preferences-open">Ayarlar (TEMPORARY)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="privacy-open">Məxfilik və məlumatlar (TEMPORARY)</button>
             <button type="button" class="btn btn-ghost btn-block" id="account-security">Şifrə və təhlükəsizlik</button>
-            <button type="button" class="btn btn-ghost btn-block" id="account-identity-open">Hesab məlumatları (temporary)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="account-identity-open">Hesab məlumatları (TEMPORARY)</button>
             <button type="button" class="btn btn-ghost btn-block" id="clear-mentor-history">AI Mentor tarixçəsini sil</button>
-            <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (temporary)</button>
-            <button type="button" class="btn btn-ghost btn-block" id="account-sessions">Aktiv sessiyalar (temporary)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="account-export">Məlumatlarımı endir (TEMPORARY)</button>
+            <button type="button" class="btn btn-ghost btn-block" id="account-sessions">Aktiv sessiyalar (TEMPORARY)</button>
           </article>
         </div>
       </div>
@@ -419,7 +403,7 @@
         <form class="card cv-form" id="cv-form" novalidate>
             <p id="cv-auth-hint" class="form-note" hidden>CV analizi üçün əvvəlcə daxil ol və ya qeydiyyatdan keç.</p>
           <label class="field beta-only">
-            <span class="field-label">CV mənbəyi (temporary)</span>
+            <span class="field-label">CV mənbəyi (TEMPORARY)</span>
             <select class="select" id="cv-source">
               <option value="file">PDF və ya DOCX faylı</option>
               <option value="text">CV mətnini yapışdır</option>
@@ -467,10 +451,10 @@
           </label>
           <label class="check cv-processing beta-only">
             <input type="checkbox" id="cv-private" aria-describedby="cv-private-hint">
-            Şəxsi analiz (temporary)
+            Şəxsi analiz (TEMPORARY)
           </label>
           <p class="form-note beta-only" id="cv-private-hint">Nəticə tarixçədə və analiz keşində saxlanmır. Analiz üçün mətn Gemini-yə göndərilir.</p>
-          <button type="button" class="btn btn-ghost btn-block beta-only" id="cv-preview-open">Çıxarılan mətnə bax (temporary)</button>
+          <button type="button" class="btn btn-ghost btn-block beta-only" id="cv-preview-open">Çıxarılan mətnə bax (TEMPORARY)</button>
           <p class="field-hint beta-only">Önizləmə üçün mətn serverdə hazırlanır və Gemini-yə göndərilmir.</p>
           <button type="submit" class="btn btn-primary btn-block" id="analyze-btn">Analiz Et</button>
           <p class="form-note" id="cv-privacy-note">Demo rejim: fayl serverə və AI-yə göndərilmir, analiz nümayiş üçündür. Fayl adı və nəticə yalnız bu brauzerin yaddaşında qalır.</p>
@@ -492,8 +476,8 @@
               <p class="result-meta" id="result-meta"></p>
             </div>
             <button type="button" class="btn btn-ghost" id="result-reset">Yeni CV yoxla</button>
-            <button type="button" class="btn btn-ghost" id="result-print">Nəticəni çap et (temporary)</button>
-            <button type="button" class="btn btn-ghost" id="cv-report-pdf" hidden>Tam hesabatı PDF kimi saxla (temporary)</button>
+            <button type="button" class="btn btn-ghost" id="result-print">Nəticəni çap et (TEMPORARY)</button>
+            <button type="button" class="btn btn-ghost" id="cv-report-pdf" hidden>Tam hesabatı PDF kimi saxla (TEMPORARY)</button>
           </div>
 
           <!-- Yalnız real API nəticəsində: sahəyə uyğunluq çox aşağıdırsa -->
@@ -627,9 +611,9 @@
             </div>
 
             <div id="plan-actions" hidden>
-              <button type="button" class="btn btn-ghost" id="roadmap-workspace-open" hidden>Planı idarə et (temporary)</button>
-              <button type="button" class="btn btn-ghost" id="plan-reset">İrəliləyişi sıfırla (temporary)</button>
-              <button type="button" class="btn btn-ghost" id="plan-regenerate">Planı yenidən yarat (temporary)</button>
+              <button type="button" class="btn btn-ghost" id="roadmap-workspace-open" hidden>Planı idarə et (TEMPORARY)</button>
+              <button type="button" class="btn btn-ghost" id="plan-reset">İrəliləyişi sıfırla (TEMPORARY)</button>
+              <button type="button" class="btn btn-ghost" id="plan-regenerate">Planı yenidən yarat (TEMPORARY)</button>
               <p class="field-hint" id="plan-action-status" role="status"></p>
             </div>
             <div class="plan-days" id="plan-days"></div>
@@ -907,8 +891,8 @@
           <li><a href="#cv-yoxla">CV yoxla</a></li>
           <li><a href="#qiymetler">Qiymətlər</a></li>
           <li><a href="#faq">FAQ</a></li>
-          <li><button type="button" class="link-btn" id="help-open">Kömək mərkəzi (temporary)</button></li>
-          <li><button type="button" class="link-btn" id="support-open">Dəstək və rəy (temporary)</button></li>
+          <li><button type="button" class="link-btn" id="help-open">Kömək mərkəzi (TEMPORARY)</button></li>
+          <li><button type="button" class="link-btn" id="support-open">Dəstək və rəy (TEMPORARY)</button></li>
           <li><a href="#terefdasliq">Tərəfdaşlıq</a></li>
         </ul>
       </nav>
@@ -966,7 +950,7 @@
   </dialog>
 
   <dialog class="modal" id="help-modal" aria-labelledby="help-title">
-    <div class="modal-head"><h2 class="modal-title" id="help-title">Kömək mərkəzi (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <div class="modal-head"><h2 class="modal-title" id="help-title">Kömək mərkəzi (TEMPORARY)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
     <div class="auth-form">
       <details open><summary>CV analizinə başlamaq</summary><p>Hesabına daxil ol, CV faylı və ya mətn seç, ixtisasını göstər və emala razılıq ver. Nəticəni şəxsi kabinetdə yenidən aça bilərsən.</p><a href="#cv-yoxla" data-usability-link>CV yoxla</a></details>
       <details><summary>Hesaba və məlumata nəzarət</summary><p>Şifrənin bərpası giriş pəncərəsindədir. Aktiv sessiyalar və məlumat ixracı şəxsi kabinetdədir.</p><a href="legal.html#privacy">Məxfilik siyasəti</a></details>
@@ -975,7 +959,7 @@
   </dialog>
 
   <dialog class="modal" id="support-modal" aria-labelledby="support-title">
-    <div class="modal-head"><h2 class="modal-title" id="support-title">Dəstək və rəy (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <div class="modal-head"><h2 class="modal-title" id="support-title">Dəstək və rəy (TEMPORARY)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
     <form class="auth-form" id="support-form">
       <label>Mövzu<select class="input" name="kind"><option value="support">Dəstəyə müraciət</option><option value="bug">Xəta bildir</option><option value="feedback">Rəy göndər</option></select></label>
       <label>E-poçt <input class="input" type="email" autocomplete="email" name="email" maxlength="254" required></label>
@@ -987,7 +971,7 @@
   </dialog>
 
   <dialog class="modal" id="preferences-modal" aria-labelledby="preferences-title">
-    <div class="modal-head"><h2 class="modal-title" id="preferences-title">Ayarlar (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
+    <div class="modal-head"><h2 class="modal-title" id="preferences-title">Ayarlar (TEMPORARY)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
     <form class="auth-form" id="preferences-form">
       <label>Dil <select class="input" name="language"><option value="az">Azərbaycan dili</option><option value="en">English</option><option value="ru">Русский</option></select></label>
       <label>Görünüş <select class="input" name="theme"><option value="system">Cihazın ayarına uyğun</option><option value="light">İşıqlı</option><option value="dark">Qaranlıq</option></select></label>
@@ -998,16 +982,16 @@
     </form>
     <div class="field-row">
       <button type="button" class="btn btn-ghost" data-settings-target="account-security">Şifrə və təhlükəsizlik</button>
-      <button type="button" class="btn btn-ghost" data-settings-target="account-identity-open">Hesab məlumatları (temporary)</button>
-      <button type="button" class="btn btn-ghost" data-settings-target="account-sessions">Aktiv sessiyalar (temporary)</button>
-      <button type="button" class="btn btn-ghost" data-settings-target="account-export">Məlumatlarımı endir (temporary)</button>
-      <button type="button" class="btn btn-ghost" data-settings-target="privacy-open">Məxfilik və məlumatlar (temporary)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-identity-open">Hesab məlumatları (TEMPORARY)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-sessions">Aktiv sessiyalar (TEMPORARY)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="account-export">Məlumatlarımı endir (TEMPORARY)</button>
+      <button type="button" class="btn btn-ghost" data-settings-target="privacy-open">Məxfilik və məlumatlar (TEMPORARY)</button>
     </div>
   </dialog>
 
   <dialog class="modal" id="privacy-modal" aria-labelledby="privacy-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="privacy-title">Məxfilik və məlumatlar (temporary)</h2>
+      <h2 class="modal-title" id="privacy-title">Məxfilik və məlumatlar (TEMPORARY)</h2>
       <button class="modal-close" id="privacy-close" type="button" aria-label="Bağla">×</button>
     </div>
     <form class="auth-form" id="privacy-settings">
@@ -1039,7 +1023,7 @@
 
   <dialog class="modal" id="history-delete-modal" aria-labelledby="history-delete-title" aria-describedby="history-delete-warning">
     <div class="modal-head">
-      <h2 class="modal-title" id="history-delete-title">Seçilən analizləri sil (temporary)</h2>
+      <h2 class="modal-title" id="history-delete-title">Seçilən analizləri sil (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="history-delete-close" aria-label="Bağla">×</button>
     </div>
     <p class="form-note" id="history-delete-warning">Bu analizlər, onlara bağlı yol xəritələri və tapşırıq irəliləyişi silinəcək. Bu əməliyyat geri qaytarılmır.</p>
@@ -1050,7 +1034,7 @@
 
   <dialog class="modal" id="signup-verification" aria-labelledby="signup-verification-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="signup-verification-title">Qeydiyyatı təsdiqlə (temporary)</h2>
+      <h2 class="modal-title" id="signup-verification-title">Qeydiyyatı təsdiqlə (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="signup-verification-close" aria-label="Bağla">×</button>
     </div>
     <p class="form-note">E-poçta göndərilən altırəqəmli kodu daxil et.</p>
@@ -1065,7 +1049,7 @@
 
   <dialog class="modal applications-modal" id="account-identity" aria-labelledby="account-identity-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="account-identity-title">Hesab məlumatları (temporary)</h2>
+      <h2 class="modal-title" id="account-identity-title">Hesab məlumatları (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="account-identity-close" aria-label="Bağla">×</button>
     </div>
     <p class="form-note" id="account-identity-status" role="status"></p>
@@ -1139,7 +1123,7 @@
 
   <dialog class="modal" id="authenticator-prompt" aria-labelledby="authenticator-prompt-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="authenticator-prompt-title">Autentifikatorla təsdiq (temporary)</h2>
+      <h2 class="modal-title" id="authenticator-prompt-title">Autentifikatorla təsdiq (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="authenticator-prompt-close" aria-label="Bağla">×</button>
     </div>
     <form id="authenticator-prompt-form" class="auth-form">
@@ -1151,7 +1135,7 @@
 
   <dialog class="modal applications-modal" id="cv-preview" aria-labelledby="cv-preview-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="cv-preview-title">CV mətninin önizləməsi (temporary)</h2>
+      <h2 class="modal-title" id="cv-preview-title">CV mətninin önizləməsi (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="cv-preview-close" aria-label="Bağla">×</button>
     </div>
     <p id="cv-preview-status" class="form-note" role="status"></p>
@@ -1162,7 +1146,7 @@
 
   <dialog class="modal applications-modal" id="roadmap-workspace" aria-labelledby="roadmap-workspace-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="roadmap-workspace-title">Planı idarə et (temporary)</h2>
+      <h2 class="modal-title" id="roadmap-workspace-title">Planı idarə et (TEMPORARY)</h2>
       <button type="button" class="modal-close" data-roadmap-close aria-label="Bağla">×</button>
     </div>
     <p class="form-note" id="roadmap-workspace-status" role="status"></p>
@@ -1209,7 +1193,7 @@
 
   <dialog class="modal applications-modal" id="roadmap-library" aria-labelledby="roadmap-library-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="roadmap-library-title">Saxlanmış planlar (temporary)</h2>
+      <h2 class="modal-title" id="roadmap-library-title">Saxlanmış planlar (TEMPORARY)</h2>
       <button type="button" class="modal-close" data-roadmap-close aria-label="Bağla">×</button>
     </div>
     <p class="form-note" id="roadmap-library-status" role="status"></p>
@@ -1219,7 +1203,7 @@
 
   <dialog class="modal" id="history-compare-modal" aria-labelledby="history-compare-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="history-compare-title">CV analizlərinin müqayisəsi (temporary)</h2>
+      <h2 class="modal-title" id="history-compare-title">CV analizlərinin müqayisəsi (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="history-compare-close" aria-label="Bağla">×</button>
     </div>
     <p class="form-note" id="history-compare-status" role="status"></p>
@@ -1237,7 +1221,7 @@
 
   <dialog class="modal" id="history-edit-modal" aria-labelledby="history-edit-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="history-edit-title">Analizi redaktə et (temporary)</h2>
+      <h2 class="modal-title" id="history-edit-title">Analizi redaktə et (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="history-edit-close" aria-label="Bağla">×</button>
     </div>
     <form class="auth-form" id="history-edit-form">
@@ -1253,13 +1237,13 @@
 
   <dialog class="modal applications-modal" id="sessions-modal" aria-labelledby="sessions-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="sessions-title">Aktiv sessiyalar (temporary)</h2>
+      <h2 class="modal-title" id="sessions-title">Aktiv sessiyalar (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="sessions-close" aria-label="Bağla">×</button>
     </div>
     <p id="sessions-status" class="form-note" role="status"></p>
     <ul id="sessions-list" class="account-sessions-list"></ul>
     <details id="login-activity">
-      <summary>Giriş tarixçəsi (temporary)</summary>
+      <summary>Giriş tarixçəsi (TEMPORARY)</summary>
       <p class="field-hint">Son 20 uğurlu giriş və təxmini cihaz növü göstərilir.</p>
       <p id="login-activity-status" class="form-note" role="status"></p>
       <ul id="login-activity-list" class="account-sessions-list"></ul>
@@ -1374,7 +1358,7 @@
     <button type="button" class="btn btn-ghost btn-block google-btn" id="google-btn">
       <span class="google-g" aria-hidden="true">G</span> <span id="google-label">Google ilə davam et · Tezliklə</span>
     </button>
-    <button type="button" class="btn btn-ghost btn-block" id="passkey-sign-in" hidden>Giriş açarı ilə daxil ol (temporary)</button>
+    <button type="button" class="btn btn-ghost btn-block" id="passkey-sign-in" hidden>Giriş açarı ilə daxil ol (TEMPORARY)</button>
     <p class="form-note auth-note" id="google-note" role="status"></p>
 
     <p class="auth-demo prototype-only">Hesab yaratmaq və daxil olmaq üçün saytı serverdən aç.</p>
@@ -1408,11 +1392,11 @@
           <label>Növbəti addımın tarixi <input class="input" type="date" name="next_step_date"></label>
         </div>
         <label>Qeyd <textarea class="input" name="notes" maxlength="2000" rows="2"></textarea></label>
-        <label>Əlaqəli CV analizi (temporary)
+        <label>Əlaqəli CV analizi (TEMPORARY)
           <select class="input" name="evaluation_id" id="application-evaluation"></select>
         </label>
         <p class="field-hint" id="application-evaluation-error" hidden>CV analizlərinin siyahısı yüklənmədi.</p>
-        <label>Müsahibə rəyi (temporary)
+        <label>Müsahibə rəyi (TEMPORARY)
           <textarea class="input" name="interview_feedback" maxlength="2000" rows="2"></textarea>
         </label>
         <button type="submit" class="btn btn-primary">Əlavə et</button>
@@ -1434,16 +1418,16 @@
         </select>
       </label>
     </div>
-    <label class="field"><span><input type="checkbox" id="applications-archive-view"> Arxivlənmiş müraciətlər (temporary)</span></label>
-    <label class="field"><span><input type="checkbox" id="applications-board-view"> Kanban görünüşü (temporary)</span></label>
+    <label class="field"><span><input type="checkbox" id="applications-archive-view"> Arxivlənmiş müraciətlər (TEMPORARY)</span></label>
+    <label class="field"><span><input type="checkbox" id="applications-board-view"> Kanban görünüşü (TEMPORARY)</span></label>
     <section class="applications-summary" aria-labelledby="applications-summary-title">
-      <h3 id="applications-summary-title">Görünən müraciətlərin statistikası (temporary)</h3>
+      <h3 id="applications-summary-title">Görünən müraciətlərin statistikası (TEMPORARY)</h3>
       <dl class="field-row" id="applications-summary"></dl>
     </section>
-    <button type="button" class="btn btn-ghost" id="applications-export" disabled>Görünən müraciətləri CSV kimi endir (temporary)</button>
+    <button type="button" class="btn btn-ghost" id="applications-export" disabled>Görünən müraciətləri CSV kimi endir (TEMPORARY)</button>
     <p id="applications-status" role="status"></p>
     <button type="button" class="btn btn-ghost" id="applications-retry" hidden>Yenidən cəhd et</button>
-    <button type="button" class="btn btn-ghost" id="application-undo" hidden>Silinməni geri qaytar (temporary)</button>
+    <button type="button" class="btn btn-ghost" id="application-undo" hidden>Silinməni geri qaytar (TEMPORARY)</button>
     <ul id="applications-list"></ul>
     <div class="applications-board" id="applications-board" hidden></div>
   </dialog>
@@ -1463,7 +1447,7 @@
 
   <dialog class="modal applications-modal" id="mentor-library" aria-labelledby="mentor-library-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="mentor-library-title">Mentor söhbətləri (temporary)</h2>
+      <h2 class="modal-title" id="mentor-library-title">Mentor söhbətləri (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="mentor-library-close" aria-label="Bağla">×</button>
     </div>
     <p id="mentor-library-status" class="form-note" role="status"></p>
@@ -1495,7 +1479,7 @@
 
   <dialog class="modal" id="mentor-report" aria-labelledby="mentor-report-title">
     <div class="modal-head">
-      <h2 class="modal-title" id="mentor-report-title">Yanlış cavabı bildir (temporary)</h2>
+      <h2 class="modal-title" id="mentor-report-title">Yanlış cavabı bildir (TEMPORARY)</h2>
       <button type="button" class="modal-close" id="mentor-report-close" aria-label="Bağla">×</button>
     </div>
     <form class="auth-form" id="mentor-report-form">
@@ -1526,7 +1510,7 @@
     </div>
 
     <div id="mentor-toolbar" class="mentor-actions" hidden>
-      <button type="button" class="chat-chip" id="mentor-library-open">Söhbətlər (temporary)</button>
+      <button type="button" class="chat-chip" id="mentor-library-open">Söhbətlər (TEMPORARY)</button>
       <strong id="mentor-current-title"></strong>
       <button type="button" class="chat-chip" id="mentor-stop" hidden>Cavabı dayandır</button>
     </div>

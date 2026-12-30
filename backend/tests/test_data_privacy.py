@@ -4,7 +4,7 @@ from unittest.mock import AsyncMock
 from sqlalchemy import select
 
 from app.db.db_models import AnalysisRecord, ApplicationRecord, EvaluationCache, MentorMessage, PrivacyPreferences, RoadmapRecord, User
-from app.routers import evaluate
+from app.routers import cv, evaluate
 from app.services.privacy import mask_contacts
 from test_api import evaluation
 from auth_helpers import verify_login
@@ -58,7 +58,12 @@ def test_masking_and_consent_before_provider_or_cache(tmp_path, monkeypatch, eva
         login(client)
         assert client.put(PATH, json={**SETTINGS, "mask_contacts": True}).status_code == 200
         assert analyze(client).status_code == 200
+        monkeypatch.setattr(cv, "read_pdf", AsyncMock(return_value=(text, 1)))
+        preview = client.post("/api/cv/upload", files={"file": ("sample.pdf", b"%PDF synthetic")},
+                              data={"consent": "true"})
+        assert preview.status_code == 200
         masked = provider.call_args.args[0]
+        assert preview.json()["text"] == masked
         assert masked == "[name hidden]\n[email hidden]\n[phone hidden]\nPython"
         with factory() as db:
             user = db.scalar(select(User))

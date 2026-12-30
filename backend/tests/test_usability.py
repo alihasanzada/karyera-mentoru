@@ -74,9 +74,9 @@ def test_application_undo_is_account_scoped_and_time_limited(tmp_path):
         assert client.post(path + "/undo-delete").status_code == 404
 
 
-def test_branded_404_and_500_keep_api_errors_as_json(monkeypatch):
+def test_branded_404_and_500_keep_api_errors_as_json(monkeypatch, caplog):
     async def broken(request, call_next):
-        raise RuntimeError("Synthetic error")
+        raise RuntimeError("synthetic-private-cv-text")
 
     with TestClient(app, raise_server_exceptions=False) as client:
         missing = client.get("/unavailable-page", headers={"Accept": "text/html"})
@@ -86,4 +86,8 @@ def test_branded_404_and_500_keep_api_errors_as_json(monkeypatch):
         monkeypatch.setattr(app.state, "request_limits", broken)
         response = client.get("/dizayn/", headers={"Accept": "text/html"})
         assert response.status_code == 500 and "Sayt müvəqqəti əlçatan deyil" in response.text
+        assert response.headers["x-frame-options"] == "DENY"
+        assert response.headers["cache-control"] == "no-store"
         assert client.get("/api/unavailable-page").json() == {"detail": "Xəta baş verdi. Yenidən cəhd et."}
+        assert "Request failed (RuntimeError)" in caplog.text
+        assert "synthetic-private-cv-text" not in caplog.text

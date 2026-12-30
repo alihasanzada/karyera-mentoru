@@ -78,6 +78,8 @@ async def upload_cv(file: UploadFile = File(...), consent: bool = Form(False), c
     policy = start_cv(db, user_id)
     text, pages = await read_pdf(file)
     ensure_current_policy(db, user_id, policy, writing=False)
+    if policy.mask:
+        text = mask_contacts(db, user_id, text)
     return UploadResponse(
         filename=file.filename, pages=pages, characters=len(text), text=text
     )

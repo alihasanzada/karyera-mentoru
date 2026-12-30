@@ -62,7 +62,7 @@
     up.setAttribute("aria-pressed", String(turn.rating === "up"));
     down.setAttribute("aria-pressed", String(turn.rating === "down"));
     actions.append(copy, edit, button("Cavabı yenidən yarat", () => generate("", turn.id)), up, down);
-    if (!turn.reported) actions.append(button("Yanlış cavabı bildir (temporary)", () => openReport(turn.id)));
+    if (!turn.reported) actions.append(button("Yanlış cavabı bildir (TEMPORARY)", () => openReport(turn.id)));
     else {
       const sent = document.createElement("span");
       sent.textContent = "Bildiriş göndərilib.";

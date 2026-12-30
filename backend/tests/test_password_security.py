@@ -2,9 +2,10 @@ from datetime import timedelta
 from unittest.mock import Mock
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
-from app.db.db_models import LoginSession, MentorMessage, ResetChallenge, User
+from app.db.db_models import LoginChallenge, LoginSession, MentorMessage, ResetChallenge, User
+from app.routers import auth
 from app.services import login_otp
 from app.services.otp_email import EmailDeliveryError
 from auth_helpers import verify_login
@@ -36,6 +37,25 @@ def request(client, mail):
     return {**EMAIL, "code": code, "new_password": NEW}
 
 
+def test_purge_removes_expired_login_state_and_preserves_valid_rows(account, delivered_mail, monkeypatch):
+    client, factory, mail = account
+    verify_login(client, CREDENTIALS)
+    assert client.post("/api/auth/login", json=CREDENTIALS).status_code == 202
+    request(client, mail)
+    now = login_otp._now()
+    with factory.begin() as db:
+        db.add(LoginSession(token_hash="e" * 64, user_id=1, expires_at=now))
+        db.execute(update(ResetChallenge).values(expires_at=now))
+    monkeypatch.setattr(login_otp, "SessionLocal", factory)
+    monkeypatch.setattr(login_otp, "_now", lambda: now)
+    login_otp.purge_expired()
+    assert client.get("/api/auth/me").status_code == 200
+    with factory() as db:
+        assert db.get(LoginSession, "e" * 64) is None
+        assert db.scalar(select(ResetChallenge)) is None
+        assert db.scalar(select(LoginChallenge)) is not None
+
+
 def test_reset_revokes_sessions_and_pending_login(account, delivered_mail):
     client, factory, mail = account
     verify_login(client, CREDENTIALS)
@@ -57,6 +77,23 @@ def test_reset_revokes_sessions_and_pending_login(account, delivered_mail):
     with factory() as db:
         assert db.scalar(select(LoginSession)) is None
         assert db.scalar(select(User)).password_hash != NEW
+
+
+def test_login_rechecks_credentials_after_acquiring_account_lock(account, delivered_mail, monkeypatch):
+    client, _, _ = account
+    lock_account = auth.lock_account
+
+    def lock_after_password_change(db, user_id):
+        lock_account(db, user_id)
+        db.execute(update(User).where(User.id == user_id).values(
+            password_hash=auth._hash_password(NEW, b"test-salt-bytes!"),
+        ).execution_options(synchronize_session=False))
+
+    monkeypatch.setattr(auth, "lock_account", lock_after_password_change)
+    response = client.post("/api/auth/login", json=CREDENTIALS)
+    assert response.status_code == 401
+    assert "session" not in response.cookies
+    delivered_mail.assert_not_called()
 
 
 def test_reset_requires_new_password_then_otp(account):

@@ -16,7 +16,10 @@ from app.db.database import get_db
 from app.db.db_models import AccountAvatar, AccountEmailChallenge, AnalysisRecord, ApplicationRecord, AuthenticatorFactor, BackupCode, GoogleFlow, GoogleIdentity, LoginActivity, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PasskeyCredential, PasskeyFlow, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences, UserProfile
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
-from app.routers.auth import EmailInput, SignupData, SignupVerification, _clear_session_cookies, _delete_sessions, _matches, _sqlite_account_id
+from app.routers.auth import (
+    EmailInput, SignupData, SignupVerification, _clear_session_cookies, _delete_sessions, _matches, _sqlite_account_id,
+    locked_session_user as _locked_session,
+)
 from app.routers.history import _item as analysis_metadata
 from app.routers.profile import load_profile
 from app.services import account_email, login_otp
@@ -42,14 +45,6 @@ class ChangeEmailRequest(CurrentPassword, EmailInput):
 
 class DeleteAccount(CurrentPassword):
     confirm_email: str = Field(max_length=254)
-
-
-def _locked_session(db: Session, user_id: int, token_hash: str) -> User:
-    lock_account(db, user_id)
-    login = db.get(LoginSession, token_hash, populate_existing=True)
-    if login is None or login.user_id != user_id or login.expires_at <= login_otp._now():
-        raise HTTPException(401, "Sessiya bitib. Yenidən daxil ol.")
-    return db.get(User, user_id, populate_existing=True)
 
 
 def _check_password(user: User, password: SecretStr) -> None:
@@ -191,6 +186,7 @@ def list_sessions(response: Response, login: LoginSession = Depends(current_sess
 def revoke_session(session_id: str, response: Response, login: LoginSession = Depends(current_session),
                    user: User = Depends(current_user), db: Session = Depends(get_db)):
     response.headers["Cache-Control"] = "private, no-store"
+    _locked_session(db, user.id, login.token_hash)
     if session_id == _session_id(login):
         raise HTTPException(409, "Bu sessiyanı bitirmək üçün hesabdan çıx.")
     target = next((row for row in _active_sessions(db, user.id) if _session_id(row) == session_id), None)

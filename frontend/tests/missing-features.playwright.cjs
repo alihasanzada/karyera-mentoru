@@ -9,6 +9,12 @@ async function run(browser) {
   const page = await browser.newPage({baseURL: base.origin, viewport: {width: 1366, height: 768}});
   page.setDefaultTimeout(5000);
   const errors = [];
+  await page.addInitScript(() => {
+    window.policyViolations = [];
+    document.addEventListener("securitypolicyviolation", event => {
+      window.policyViolations.push(event.effectiveDirective);
+    });
+  });
   page.on("pageerror", error => errors.push(error.message));
   await page.route("**/*", r => new URL(r.request().url()).origin === base.origin ? r.continue() : r.abort());
   const credentials = {email: randomUUID() + "@example.com", password: randomUUID()};
@@ -88,6 +94,17 @@ async function run(browser) {
   await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
   assert.ok(!await page.locator("#result details").evaluate(el => el.open));
   await page.emulateMedia({media: "screen"});
+  const printFrame = await page.evaluate(() => {
+    let output;
+    window.kmPrintDocument("Synthetic private report", doc => {
+      const window = doc.defaultView;
+      const heading = doc.querySelector("h1");
+      output = {title: heading.textContent, color: window.getComputedStyle(doc.body).color};
+      window.print = () => window.dispatchEvent(new Event("afterprint"));
+    });
+    return output;
+  });
+  assert.deepEqual(printFrame, {title: "Synthetic private report", color: "rgb(17, 17, 17)"});
   await page.setViewportSize({width: 1366, height: 768});
   await page.evaluate(() => {
     currentAnalysis = {api: true, id: "123", planDays: 7};
@@ -116,11 +133,19 @@ async function run(browser) {
   await page.getByText("Private test title", {exact: true}).waitFor();
   await page.click("#mentor-library-close");
   await page.click("#chat-close");
+  await page.evaluate(() => {
+    document.querySelector("#result-summary").textContent = "Synthetic private CV summary";
+    document.querySelector("#result-explanations").textContent = "Synthetic private feedback";
+  });
   await page.click("#cabinet-logout");
   await page.waitForSelector("#kabinet", {state: "hidden"});
   assert.equal(await page.textContent("#mentor-conversations"), "");
+  assert.equal(await page.textContent("#result-summary"), "");
+  assert.equal(await page.textContent("#result-explanations"), "");
+  assert.equal(await page.locator("#km-card-img").getAttribute("src"), null);
   assert.equal(await page.inputValue("#mentor-rename input"), "");
   assert.deepEqual(errors, []);
+  assert.deepEqual(await page.evaluate(() => window.policyViolations), []);
   console.log("PASS print restoration, roadmap draft protection and mentor logout cleanup");
 }
 

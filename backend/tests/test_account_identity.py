@@ -160,9 +160,11 @@ def test_google_link_requires_password_state_and_preserves_email_otp(tmp_path, m
 
 
 def test_google_callback_access_log_omits_query_credentials():
-    record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d', (
-        "local", "GET", "/api/auth/google/callback?code=synthetic-secret&state=fixture", "1.1", 303,
-    ), None)
-    assert auth_google.GoogleCallbackLogFilter().filter(record)
-    assert "synthetic-secret" not in record.getMessage()
-    assert "/api/auth/google/callback" in record.getMessage()
+    for suffix in ("", "/"):
+        target = f"/api/auth/google/callback{suffix}?code=synthetic-secret&state=fixture"
+        record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d', (
+            "local", "GET", target, "1.1", 303,
+        ), None)
+        assert auth_google.GoogleCallbackLogFilter().filter(record)
+        assert "synthetic-secret" not in record.getMessage()
+        assert "/api/auth/google/callback" in record.getMessage()

@@ -10,9 +10,10 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
-from app.db.database import upsert
-from app.db.db_models import LoginChallenge, ResetChallenge, User
+from app.db.database import SessionLocal, upsert
+from app.db.db_models import LoginChallenge, LoginSession, ResetChallenge, User
 from app.services.otp_email import EmailDeliveryError, send_login_code, send_reset_code
+from app.services.privacy import lock_account
 
 OTP_COOKIE = "login_challenge"
 RESET_COOKIE = "reset_challenge"
@@ -89,7 +90,10 @@ def deliver_reset(bind, email: str, token: str) -> None:
         user = db.scalar(select(User).where(User.email == email))
         if user:
             try:
-                issue(db, user, reset_token=token)
+                lock_account(db, user.id)
+                db.refresh(user)
+                if user.email == email:
+                    issue(db, user, reset_token=token)
             except HTTPException:
                 # Cooldown, superseded request or delivery failure. Never log codes.
                 db.rollback()
@@ -162,6 +166,9 @@ def resend(db: Session, token: str | None) -> str:
     user = db.get(User, challenge.user_id)
     if not user:
         raise _expired()
+    lock_account(db, user.id)
+    db.refresh(user)
+    challenge = _find_active(db, token, _now())
     return issue(db, user, challenge)
 
 
@@ -177,7 +184,10 @@ def consume(db: Session, token: str | None, code: str, *, reset: bool = False) -
         if reset:
             raise HTTPException(400, "Kod yanlışdır və ya vaxtı bitib. Yeni kod istə.")
         raise _expired()
-    active = (*active, model.code_mac == challenge.code_mac)
+    # Match password and email changes, which lock User before deleting challenges.
+    lock_account(db, challenge.user_id)
+    now = _now()
+    active = (*_active(digest, now, model), model.code_mac == challenge.code_mac)
     if not re.fullmatch(r"[0-9]{6}", code):
         raise HTTPException(400, "Altı rəqəmli kodu daxil et.")
     if not hmac.compare_digest(challenge.code_mac, _mac(_secret(), challenge.token_hash, code)):
@@ -195,6 +205,13 @@ def consume(db: Session, token: str | None, code: str, *, reset: bool = False) -
         raise _expired()
     # The route commits this deletion together with login or password replacement.
     return user
+
+
+def purge_expired() -> None:
+    now = _now()
+    with SessionLocal.begin() as db:
+        for model in (LoginSession, LoginChallenge, ResetChallenge):
+            db.execute(delete(model).where(model.expires_at <= now))
 
 
 def invalidate(db: Session, token: str | None) -> None:

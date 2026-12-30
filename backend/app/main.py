@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager
 import asyncio
 import logging
+from pathlib import Path
+from traceback import extract_tb
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
@@ -24,8 +26,18 @@ from app.routers.auth_passkeys import purge_passkey_flows
 from app.services.authenticator import purge_expired as purge_authenticator_state
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
+from app.services.login_otp import purge_expired as purge_login_state
 from app.services.privacy import purge_expired_history
 from app.services.request_limits import BetaRequestLimits
+from app.services.upload_limits import RequestBodyLimit
+
+
+BASE_HTML_POLICY = "frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
+DESIGNED_HTML_POLICY = (
+    BASE_HTML_POLICY + "; default-src 'self'; script-src 'self'; connect-src 'self'"
+    "; form-action 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
+    "; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:"
+)
 
 
 async def maintain_retained_data(stop: asyncio.Event) -> None:
@@ -43,6 +55,10 @@ async def maintain_retained_data(stop: asyncio.Event) -> None:
         except Exception:
             logging.getLogger(__name__).warning("Account code cleanup failed.")
         if minutes % 60 == 0:
+            try:
+                await asyncio.to_thread(purge_login_state)
+            except Exception:
+                logging.getLogger(__name__).warning("Expired login state cleanup failed.")
             try:
                 await asyncio.to_thread(purge_expired_history)
             except Exception:
@@ -83,6 +99,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title=settings.app_name, version="0.7.0", lifespan=lifespan)
+app.add_middleware(RequestBodyLimit)
 app.state.request_limits = BetaRequestLimits()
 
 
@@ -109,17 +126,38 @@ async def analysis_error(_request: Request, exc: AIAnalysisError) -> JSONRespons
 
 @app.middleware("http")
 async def apply_http_policies(request, call_next):
-    response = await app.state.request_limits(request, call_next)
+    is_api = request.url.path.startswith("/api/")
+    # Browser fetch metadata supplements session checks. Keep OAuth GET redirects working.
+    if (is_api and request.method not in {"GET", "HEAD", "OPTIONS"}
+            and request.headers.get("sec-fetch-site") == "cross-site"):
+        response = JSONResponse({"detail": "Sorğuya icazə verilmir."}, status_code=403)
+    else:
+        try:
+            response = await app.state.request_limits(request, call_next)
+        except Exception as error:
+            # Provider and database exceptions can contain account data or document content.
+            frames = extract_tb(error.__traceback__)
+            location = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames[-6:])
+            logging.getLogger(__name__).error("Request failed (%s) at %s", type(error).__name__, location)
+            return await server_error(request, error)
+    apply_browser_headers(response, designed=request.url.path.startswith("/dizayn/"))
     if request.url.path in {"/dizayn/", "/dizayn/index.html"}:
         # Revalidate the entry point so it discovers the current API client after a deploy.
         response.headers["Cache-Control"] = "no-cache"
-    elif request.url.path.startswith("/api/roadmap/"):
-        response.headers["Cache-Control"] = "private, no-store"
-    elif request.url.path.startswith(("/api/mentor/", "/api/account")):
-        response.headers["Cache-Control"] = "private, no-store"
     elif request.url.path.startswith("/api/auth/"):
-        response.headers.setdefault("Cache-Control", "no-store")
+        response.headers["Cache-Control"] = "no-store"
+    elif is_api:
+        response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+def apply_browser_headers(response, *, designed: bool = False):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    if response.headers.get("content-type", "").startswith("text/html"):
+        policy = DESIGNED_HTML_POLICY if designed else BASE_HTML_POLICY
+        response.headers.setdefault("Content-Security-Policy", policy)
+        response.headers.setdefault("X-Frame-Options", "DENY")
 
 
 app.include_router(auth.router)
@@ -143,9 +181,12 @@ app.include_router(privacy.router)
 @app.exception_handler(500)
 async def server_error(request: Request, _error: Exception):
     if request.method in {"GET", "HEAD"} and not request.url.path.startswith("/api/") and "text/html" in request.headers.get("accept", ""):
-        return FileResponse(BASE_DIR / "dizayn" / "500.html", status_code=500, headers={"Cache-Control": "no-store"})
-    return JSONResponse({"detail": "Xəta baş verdi. Yenidən cəhd et."}, status_code=500,
-                        headers={"Cache-Control": "no-store"})
+        response = FileResponse(BASE_DIR / "dizayn" / "500.html", status_code=500)
+    else:
+        response = JSONResponse({"detail": "Xəta baş verdi. Yenidən cəhd et."}, status_code=500)
+    response.headers["Cache-Control"] = "no-store"
+    apply_browser_headers(response, designed=True)
+    return response
 
 
 @app.exception_handler(404)

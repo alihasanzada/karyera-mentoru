@@ -16,7 +16,7 @@ from app.db.database import get_db, upsert
 from app.config import settings
 from app.db.db_models import AccountEmailChallenge, AccountIdCursor, AuthenticatorFactor, AuthenticatorTicket, LoginChallenge, LoginSession, ResetChallenge, User
 from app.db.profile_migration import has_legacy_design_columns
-from app.deps import VERIFIED_SESSION_PREFIX, current_user
+from app.deps import VERIFIED_SESSION_PREFIX, current_session, current_user
 from app.models.schemas import ProfileInput
 from app.routers.profile import load_profile, store_profile
 from app.services import account_email, authenticator, login_otp
@@ -171,7 +171,7 @@ def _login(response: Response, request: Request, db: Session, user: User, *, otp
 
 
 def _finish_primary(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
-    lock_account(db, user.id)
+    # Primary-auth callers serialize credential checks and session issuance using the user row.
     factor = db.get(AuthenticatorFactor, user.id, populate_existing=True)
     if factor and factor.enabled:
         return authenticator.start_ticket(response, request, db, user.id, otp_verified)
@@ -263,8 +263,14 @@ def login(data: Credentials, response: Response, request: Request, db: Session =
     if not user:
         _hash_password(data.password, b"\0" * 16)
         raise HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
-    if not _matches(data.password, user.password_hash):
-        raise HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
+    verified_hash = user.password_hash
+    denied = HTTPException(status_code=401, detail="E-poçt və ya parol yanlışdır.")
+    if not _matches(data.password, verified_hash):
+        raise denied
+    lock_account(db, user.id)
+    db.refresh(user)
+    if user.password_hash != verified_hash or user.email != data.email:
+        raise denied
     if settings.auth_mode == "email-otp":
         token = login_otp.issue(db, user)
         response.status_code = 202
@@ -286,8 +292,6 @@ def resend_otp(response: Response, request: Request,
 @router.post("/otp/verify", dependencies=[Depends(require_email_otp)])
 def verify_otp(data: OTPCode, response: Response, request: Request,
                login_challenge: str | None = Cookie(default=None), db: Session = Depends(get_db)):
-    pending = login_otp._find_active(db, login_challenge, login_otp._now())
-    lock_account(db, pending.user_id)
     user = login_otp.consume(db, login_challenge, data.code.get_secret_value())
     result = _finish_primary(response, request, db, user, otp_verified=True)
     response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
@@ -311,6 +315,7 @@ def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
 
 @router.patch("/me")
 def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    lock_account(db, user.id)
     profile = load_profile(db, user.id)
     names = {"first_name": "name", "last_name": "surname", "specialty_id": "field_id"}
     updates = {names[key]: value for key, value in data.model_dump(exclude_none=True).items()}
@@ -318,6 +323,14 @@ def update_me(data: ProfileUpdate, user: User = Depends(current_user), db: Sessi
     store_profile(db, user.id, updated)
     db.commit()
     return _public(user, updated)
+
+
+def locked_session_user(db: Session, user_id: int, token_hash: str) -> User:
+    lock_account(db, user_id)
+    login = db.get(LoginSession, token_hash, populate_existing=True)
+    if login is None or login.user_id != user_id or login.expires_at <= login_otp._now():
+        raise HTTPException(401, "Sessiya bitib. Yenidən daxil ol.")
+    return db.get(User, user_id, populate_existing=True)
 
 
 def _delete_sessions(db: Session, user_id: int) -> None:
@@ -372,20 +385,28 @@ def reset_password(data: PasswordReset, request: Request, response: Response, db
 
 
 @router.post("/password/change")
-def change_password(data: PasswordChange, response: Response, user: User = Depends(current_user),
+def change_password(data: PasswordChange, response: Response, login: LoginSession = Depends(current_session),
                     db: Session = Depends(get_db)):
+    user = locked_session_user(db, login.user_id, login.token_hash)
     if not _matches(data.current_password.get_secret_value(), user.password_hash):
         raise HTTPException(403, "Cari şifrə yanlışdır.")
     return _replace_password(db, user, data.new_password, response)
 
 
 @router.post("/logout-all")
-def logout_all(response: Response, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def logout_all(response: Response, login: LoginSession = Depends(current_session), db: Session = Depends(get_db)):
+    user = locked_session_user(db, login.user_id, login.token_hash)
     return _revoke_all(db, user.id, response)
 
 
 @router.post("/logout")
 def logout(response: Response, request: Request, db: Session = Depends(get_db)):
+    pending_hash = login_otp._token_hash(request.cookies.get(authenticator.COOKIE))
+    if pending_hash:
+        pending = db.get(AuthenticatorTicket, pending_hash)
+        if pending:
+            lock_account(db, pending.user_id)
+            db.execute(delete(AuthenticatorTicket).where(AuthenticatorTicket.token_hash == pending_hash))
     login_otp.invalidate(db, request.cookies.get(login_otp.OTP_COOKIE))
     session = request.cookies.get("session")
     if session:
@@ -393,6 +414,5 @@ def logout(response: Response, request: Request, db: Session = Depends(get_db)):
         if login:
             db.delete(login)
     db.commit()
-    response.delete_cookie("session", path="/")
-    response.delete_cookie(login_otp.OTP_COOKIE, path="/api/auth")
+    _clear_session_cookies(response)
     return {"ok": True}

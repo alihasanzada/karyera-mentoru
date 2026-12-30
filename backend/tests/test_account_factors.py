@@ -5,7 +5,7 @@ import pyotp
 from sqlalchemy import select
 
 from app.config import settings
-from app.db.db_models import AuthenticatorFactor, BackupCode, PasskeyCredential
+from app.db.db_models import AuthenticatorFactor, AuthenticatorTicket, BackupCode, PasskeyCredential
 from app.routers import auth_passkeys
 from app.services import authenticator, login_otp
 from test_account_otp import SIGNUP, database_client
@@ -63,6 +63,27 @@ def test_authenticator_and_backup_codes_are_single_use_after_email_otp(tmp_path,
         assert client.post(FACTOR + "/backup-codes", json={**PASSWORD, "code": valid}).status_code == 400
         now[0] += 30
         assert client.post(FACTOR + "/backup-codes", json={**PASSWORD, "code": device.at(now[0])}).status_code == 200
+
+
+def test_logout_invalidates_pending_authenticator_ticket(tmp_path, monkeypatch):
+    monkeypatch.setattr(settings, "auth_mode", "password")
+    monkeypatch.setattr(settings, "authenticator_key", type(settings.authenticator_key)(Fernet.generate_key().decode()))
+    with database_client(tmp_path / "cancel-factor.db") as (client, factory):
+        assert client.post("/api/auth/signup", json=SIGNUP).status_code == 201
+        assert client.post("/api/auth/login", json=LOGIN).status_code == 200
+        secret = client.post(FACTOR + "/setup", json=PASSWORD).json()["manual_key"]
+        code = pyotp.TOTP(secret).now()
+        assert client.post(FACTOR + "/enable", json={**PASSWORD, "code": code}).status_code == 200
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.post("/api/auth/login", json=LOGIN).status_code == 202
+        token = client.cookies.get(authenticator.COOKIE)
+        assert token
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.cookies.get(authenticator.COOKIE) is None
+        with factory() as db:
+            assert db.scalar(select(AuthenticatorTicket)) is None
+        client.cookies.set(authenticator.COOKIE, token, path="/api/auth")
+        assert client.get(FACTOR + "/pending").status_code == 410
 
 
 def test_passkey_ceremony_binds_browser_credential_and_services_origin(tmp_path, monkeypatch):

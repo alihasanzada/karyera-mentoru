@@ -6,6 +6,68 @@ import sys
 import pytest
 
 from test_api import api
+from app.services import upload_limits
+
+
+def test_browser_response_policies(api):
+    client, _ = api
+    page = client.get("/dizayn/")
+    assert page.status_code == 200
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert "script-src 'self'" in page.headers["content-security-policy"]
+    assert "form-action 'self'" in page.headers["content-security-policy"]
+    assert page.headers["x-frame-options"] == "DENY"
+    assert page.headers["referrer-policy"] == "no-referrer"
+    for path in ("/api/profile", "/api/history", "/api/applications"):
+        response = client.get(path)
+        assert response.status_code == 401
+        assert response.headers["cache-control"] == "private, no-store"
+        assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_cross_site_writes_are_rejected_before_validation(api):
+    client, _ = api
+    for site, expected in (("cross-site", 403), ("same-origin", 422)):
+        response = client.post("/api/auth/login", json={}, headers={"Sec-Fetch-Site": site})
+        assert response.status_code == expected
+        assert response.headers["cache-control"] == "no-store"
+    assert client.get("/api/auth/google/status", headers={"Sec-Fetch-Site": "cross-site"}).status_code == 200
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("POST", "/api/evaluate/preview"),
+    ("POST", "/api/cv/upload"),
+    ("PUT", "/api/account/avatar"),
+])
+def test_oversized_upload_is_rejected_before_multipart_parsing(api, monkeypatch, method, path):
+    client, _ = api
+    response = client.request(method, path, headers={"Content-Length": "99999999"})
+    assert response.status_code == 413
+    assert response.headers["cache-control"] == "private, no-store"
+
+    monkeypatch.setattr(upload_limits, "FORM_OVERHEAD", 0)
+    monkeypatch.setattr(upload_limits, "MAX_AVATAR_BYTES", 1024 * 1024)
+    monkeypatch.setattr(upload_limits.settings, "max_upload_mb", 1)
+    chunk = b"x" * (600 * 1024)
+
+    def body():
+        yield b"--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"test.pdf\"\r\n\r\n"
+        yield chunk
+        yield chunk
+        yield b"\r\n--part--\r\n"
+
+    response = client.request(method, path, content=body(), headers={
+        "Content-Type": "multipart/form-data; boundary=part",
+    })
+    assert response.status_code == 413
+    assert response.headers["cache-control"] == "private, no-store"
+
+
+def test_api_json_request_size_limit(api):
+    client, _ = api
+    response = client.post("/api/auth/login", json={"password": "x" * (1024 * 1024)})
+    assert response.status_code == 413
+    assert response.headers["cache-control"] == "no-store"
 
 
 @pytest.mark.parametrize(("path", "payload", "field", "error_type"), [

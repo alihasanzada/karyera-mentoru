@@ -83,6 +83,7 @@ function countUp(element) {
   const start = performance.now();
 
   function step(now) {
+    if (Number(element.dataset.count) !== target) return;
     const progress = Math.min((now - start) / duration, 1);
     const eased = 1 - Math.pow(1 - progress, 3);
     element.textContent = Math.round(target * eased);
@@ -1015,9 +1016,10 @@ function renderResult(file, major, scores, isoDate = new Date().toISOString(), t
     const li = document.createElement("li");
     li.style.setProperty("--value", scores[i]);
     li.innerHTML = `
-      <div class="bar-label"><span></span><strong>${scores[i]}</strong></div>
+      <div class="bar-label"><span></span><strong></strong></div>
       <div class="bar" aria-hidden="true"><span class="bar-fill ${scores[i] >= 70 ? "is-good" : "is-weak"}"></span></div>`;
     li.querySelector(".bar-label span").textContent = cat.name;
+    li.querySelector(".bar-label strong").textContent = scores[i];
     resultBars.appendChild(li);
   });
 
@@ -2171,6 +2173,17 @@ function clearAccountState() {
   document.querySelector("#cv-private").checked = false;
   result.hidden = true;
   currentAnalysis = null;
+  for (const id of [
+    "result-meta", "result-summary", "result-verdict", "result-bars", "result-strengths",
+    "result-weaknesses", "result-explanations", "result-recommendations", "gap-summary",
+    "skills-have", "skills-missing", "plan-days", "plan-action-status", "jobs-list", "history-body",
+  ]) document.getElementById(id).textContent = "";
+  document.querySelector("#result-number").dataset.count = "0";
+  document.querySelector("#result-number").textContent = "0";
+  resultRing.style.setProperty("--score", 0);
+  document.querySelector("#gap-bar").style.setProperty("--value", 0);
+  updatePlanProgress(0, 0);
+  window.kmClearResultCard?.();
 }
 
 async function logout() {
@@ -2661,7 +2674,7 @@ function renderCabinetHistory(entries) {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn btn-ghost";
-      edit.textContent = "Redaktə et (temporary)";
+      edit.textContent = "Redaktə et (TEMPORARY)";
       edit.addEventListener("click", () => openHistoryEditor(entry));
       actionTd.appendChild(edit);
       const remove = document.createElement("button");

@@ -22,6 +22,7 @@ from app.db.db_models import GoogleFlow, GoogleIdentity, LoginSession, User
 from app.deps import VERIFIED_SESSION_PREFIX, current_session
 from app.routers.account import CurrentPassword, _check_password, _locked_session
 from app.routers.auth import _challenge_response, _finish_primary
+from app.services.privacy import lock_account
 from app.services import login_otp
 
 router = APIRouter(prefix="/api/auth/google", tags=["Google sign-in"])
@@ -34,7 +35,7 @@ class GoogleCallbackLogFilter(logging.Filter):
     def filter(self, record: logging.LogRecord) -> bool:
         if isinstance(record.args, tuple) and len(record.args) == 5:
             client, method, target, version, status = record.args
-            if isinstance(target, str) and target.partition("?")[0] == PATH + "/callback":
+            if isinstance(target, str) and target.partition("?")[0].rstrip("/") == PATH + "/callback":
                 record.args = (client, method, PATH + "/callback", version, status)
         return True
 
@@ -165,6 +166,12 @@ def google_callback(request: Request, code: str = Query("", max_length=2048), st
             user = db.scalar(select(User).join(GoogleIdentity, GoogleIdentity.user_id == User.id).where(
                 GoogleIdentity.subject == subject, User.email == email,
             ))
+            if user is not None:
+                lock_account(db, user.id)
+                db.refresh(user)
+                identity = db.get(GoogleIdentity, user.id, populate_existing=True)
+                if user.email != email or identity is None or identity.subject != subject:
+                    user = None
             if user is None:
                 response.headers["Location"] = "/dizayn/#google-link-required"
             elif settings.auth_mode == "email-otp":

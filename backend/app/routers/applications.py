@@ -14,6 +14,8 @@ from app.models.schemas import (
     ApplicationUpdate,
 )
 
+from app.services.privacy import lock_account
+
 router = APIRouter(prefix="/api/applications", tags=["Applications"])
 
 MAX_PER_CLIENT = 200
@@ -98,9 +100,8 @@ def create_application(
     db: Session = Depends(get_db),
 ):
     client_id = f"user-{user.id}"
-    if db.get_bind().dialect.name == "postgresql":
-        # Concurrent inserts must count after acquiring the account's row lock.
-        db.execute(select(User.id).where(User.id == user.id).with_for_update()).scalar_one()
+    # Serialize inserts with account and application-data deletion on both databases.
+    lock_account(db, user.id)
     db.execute(delete(ApplicationRecord).where(
         ApplicationRecord.client_id == client_id,
         ApplicationRecord.deleted_at <= datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(seconds=UNDO_SECONDS),

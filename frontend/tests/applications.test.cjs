@@ -171,7 +171,7 @@ test("tracker exports filtered rows in displayed order and guards formula-like t
 test("tracker moves applications between active and archive views", async () => {
   const {node, list, requests} = await setup([record]);
   const action = (name) => list.children[0].children.at(-1).children.find(button => button.textContent === name);
-  action("Arxivlə (temporary)").listeners.click();
+  action("Arxivlə (TEMPORARY)").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests[0].url, "/api/applications/7");
   assert.equal(requests[0].method, "PATCH");
@@ -179,7 +179,7 @@ test("tracker moves applications between active and archive views", async () => 
   assert.match(list.children[0].textContent, /Hələ müraciət yoxdur/);
   node("#applications-archive-view").checked = true;
   node("#applications-archive-view").listeners.change();
-  action("Bərpa et (temporary)").listeners.click();
+  action("Bərpa et (TEMPORARY)").listeners.click();
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(requests[1].data.archived, false);
   assert.match(list.children[0].textContent, /Arxivdə müraciət yoxdur/);
