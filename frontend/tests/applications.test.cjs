@@ -21,7 +21,7 @@ function element(tag = "") {
   };
 }
 
-async function setup(items, translations = {}, evaluations = []) {
+async function setup(items, translations = {}, evaluations = [], confirmUi = () => true) {
   const nodes = new Map();
   const node = (id) => {
     if (!nodes.has(id)) nodes.set(id, element());
@@ -51,13 +51,13 @@ async function setup(items, translations = {}, evaluations = []) {
     window: {kmT: value => translations[value] ?? value},
     URL: {createObjectURL: blob => blob.parts.join(""), revokeObjectURL() {}},
     Blob: class { constructor(parts) { this.parts = parts; } },
-    setTimeout() {},
+    setTimeout() {}, clearTimeout() {}, confirmUi,
     apiUser: {id: 1},
     Option: class { constructor(text, value) { this.text = text; this.value = value; } },
     FormData: class {
       constructor() { return fields.map(field => [field, form.elements[field].value]); }
     },
-    api: async path => path.includes("/api/history") ? evaluations : items,
+    api: async path => path.includes("/api/history") ? evaluations : typeof items === "function" ? items() : items,
     formatDate: date => date,
     sendJson: async (url, data, method) => {
       requests.push({url, data, method});
@@ -68,6 +68,41 @@ async function setup(items, translations = {}, evaluations = []) {
   await new Promise(resolve => setImmediate(resolve));
   return {node, form, requests, downloads, list: node("#applications-list")};
 }
+
+test("tracker keeps the draft when switching or closing is declined", async () => {
+  let prompts = 0;
+  const {form, list, node} = await setup([record, {...record, id: 8}], {}, [], () => { prompts++; return false; });
+  const edit = i => list.children[i].children.at(-1).children.find(el => el.textContent === "Redaktə et").listeners.click();
+  edit(0);
+  form.elements.notes.value = "Draft";
+  edit(1);
+  assert.equal(form.elements.notes.value, "Draft");
+  let prevented = false;
+  node("#applications-modal").listeners.cancel({preventDefault() { prevented = true; }});
+  assert.ok(prevented);
+  assert.equal(prompts, 2);
+});
+
+test("tracker blocks blind writes after list failure and checks duplicates after retry", async () => {
+  let failed = true;
+  const {node, form, requests} = await setup(() => {
+    if (failed) throw Error("Unavailable");
+    return [record];
+  });
+  function submit() {
+    form.elements.company.value = record.company;
+    form.elements.position.value = record.position;
+    form.listeners.submit({preventDefault() {}});
+  }
+  submit();
+  assert.equal(requests.length, 0);
+  failed = false;
+  node("#applications-retry").listeners.click();
+  await new Promise(resolve => setImmediate(resolve));
+  submit();
+  assert.equal(node("#application-duplicate").hidden, false);
+  assert.equal(requests.length, 0);
+});
 
 test("tracker searches Azerbaijani names, combines status filters and sorts by application date", async () => {
   const other = {...record, id: 8, company: "Atlas", position: "Developer", applied_date: "2025-12-22", status: "offer"};

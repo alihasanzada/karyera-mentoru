@@ -96,6 +96,7 @@
         apiRoadmaps.clear();
         roadmapReads.clear();
       }
+      if (categories.includes("applications")) window.kmResetApplicationUndo?.();
       if (categories.includes("mentor")) resetChat();
       removal.reset();
       status.textContent = "Seçilən məlumatlar silindi.";

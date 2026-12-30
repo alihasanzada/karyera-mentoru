@@ -18,7 +18,7 @@
   let selected = 0;
   let threadRead;
   let currentRequest;
-  let libraryBusy = false;
+  let libraryOperation = null;
   let catalogRead = 0;
   let reportTarget = null;
 
@@ -214,6 +214,7 @@
     const epoch = accountEpoch;
     const active = () => view === catalogRead && epoch === accountEpoch && library.open;
     const list = byId("mentor-conversations");
+    list.replaceChildren();
     libraryStatus.textContent = "Yüklənir…";
     try {
       const rows = await api(`${base}?q=${encodeURIComponent(query)}`);
@@ -252,15 +253,15 @@
   }
 
   async function libraryAction(action) {
-    if (libraryBusy || !library.open || !chatUsesAI() || currentRequest) return;
+    if (libraryOperation || !library.open || !chatUsesAI() || currentRequest) return;
     const epoch = accountEpoch;
-    libraryBusy = true;
+    libraryOperation = action;
     try {
       await action();
     } catch (error) {
       if (epoch === accountEpoch && library.open) libraryStatus.textContent = error.message;
     } finally {
-      libraryBusy = false;
+      if (libraryOperation === action) libraryOperation = null;
     }
   }
 
@@ -270,7 +271,7 @@
     byId("mentor-preferences").open = false;
     library.showModal();
     libraryAction(async () => {
-      await loadThread();
+      if (!await loadThread() || !library.open) return;
       await Promise.all([catalog(), syncLibrary()]);
     });
   };
@@ -352,6 +353,13 @@
       currentRequest = threadRead = thread = null;
       selected = 0;
       catalogRead++;
+      libraryOperation = reportTarget = null;
+      title.textContent = libraryStatus.textContent = reportStatus.textContent = "";
+      byId("mentor-conversations").replaceChildren();
+      searchForm.reset();
+      renameForm.reset();
+      reportForm.reset();
+      contextForm.elements.analysis.replaceChildren();
       toolbar.hidden = stop.hidden = true;
       byId("mentor-library-open").disabled = false;
       library.close();

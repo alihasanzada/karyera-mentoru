@@ -14,6 +14,7 @@ from app.routers.profile import load_profile
 from app.routers.roadmap import load_evaluation, load_saved_roadmap
 from app.services.ai_analyzer import define_task, encode_context, generate_structured
 from app.services.matcher import ROLES
+from app.services.roadmap import PHASES
 from app.services.mentor_conversations import (
     DEFAULT_TITLE, MAX_CONVERSATIONS, conversation, empty_conversations, message_in,
     serialize_conversation, serialize_turn, serialize_turns, turns,
@@ -84,21 +85,32 @@ def _contents(db: Session, user_id: int, question: str, evaluation_id: int | Non
         checked = set(plan.completed_task_ids)
         phases = []
         for phase in plan.roadmap:
-            pending = [task for index, task in enumerate(phase.tasks)
-                       if f"{phase.key}-{index}" not in checked]
-            first = pending[0] if pending else None
+            # Group by current day, including custom tasks moved between phases.
+            # Only aggregate progress and timing may leave the workspace.
+            if plan.workspace:
+                _, _, start, end = PHASES[phase.key]
+                tasks = [task for task in plan.workspace.tasks if start <= task.day <= end and not task.skipped]
+                pending = [task.day for task in tasks if not task.completed]
+            else:
+                tasks = phase.tasks
+                pending = [task.week for index, task in enumerate(tasks)
+                           if f"{phase.key}-{index}" not in checked]
             phases.append({
                 "name": phase.label,
                 "days": phase.days,
-                "total": len(phase.tasks),
-                "completed": len(phase.tasks) - len(pending),
-                # Saved plan text may contain a model-quoted excerpt; send timing only.
-                "next_period": getattr(first, "day", None) or getattr(first, "week", None),
+                "total": len(tasks),
+                "completed": len(tasks) - len(pending),
+                "next_period": min(pending, default=None),
             })
         context["plan"] = {
             "format": plan.format,
             "phases": phases,
         }
+        if plan.workspace:
+            context["plan"]["paused"] = plan.workspace.paused
+            if plan.workspace.schedule:
+                today = datetime.now(timezone.utc).date()
+                context["plan"]["elapsed_days"] = max(0, (today - plan.workspace.schedule.start_date).days)
     return encode_context({
         "context": context, "history": [turn.model_dump() for turn in history],
         "question": question,

@@ -10,6 +10,14 @@
   const bookmarksOnly = byId("roadmap-bookmarks-only");
   const status = byId("roadmap-workspace-status");
   const catalogStatus = byId("roadmap-library-status");
+  let selectedTask = "";
+  let taskDirty = false;
+  let scheduleDirty = false;
+  const discardMessage = "Planda yadda saxlanılmamış dəyişikliklər var. Dəyişikliklər silinsin?";
+  taskForm.addEventListener("input", event => {
+    if (event.target !== taskForm.elements.task) taskDirty = true;
+  });
+  scheduleForm.addEventListener("input", () => { scheduleDirty = true; });
   let pending = false;
   let view = 0;
   const autoAttempts = new Map();
@@ -50,10 +58,16 @@
   }
 
   function fillEditor(workspace, selected) {
+    selectedTask = selected;
+    taskDirty = false;
     const fields = taskForm.elements;
     const task = workspace.tasks.find(item => item.id === selected);
     const values = task || {title: "", details: "", note: "", day: 1, minutes: 30};
     for (const key of ["title", "details", "note", "day", "minutes"]) fields[key].value = values[key];
+    updateSkipButton(task);
+  }
+
+  function updateSkipButton(task) {
     skip.hidden = !task;
     skip.disabled = Boolean(task?.completed);
     skip.textContent = task?.skipped ? "Tapşırığı bərpa et" : "Tapşırığı keç";
@@ -133,10 +147,13 @@
     taskForm.elements.task.replaceChildren(new Option("Yeni şəxsi tapşırıq", ""),
       ...workspace.tasks.map(task => new Option(`${task.day} · ${task.title}`, task.id)));
     taskForm.elements.task.value = selected;
-    fillEditor(workspace, selected);
-    scheduleForm.elements.start_date.value = workspace.schedule?.start_date || "";
-    scheduleForm.elements.daily_minutes.value = workspace.schedule?.daily_minutes || 30;
-    scheduleForm.elements.auto_redistribute.checked = Boolean(workspace.schedule?.auto_redistribute);
+    if (!taskDirty) fillEditor(workspace, selected);
+    else updateSkipButton(workspace.tasks.find(task => task.id === selected));
+    if (!scheduleDirty) {
+      scheduleForm.elements.start_date.value = workspace.schedule?.start_date || "";
+      scheduleForm.elements.daily_minutes.value = workspace.schedule?.daily_minutes || 30;
+      scheduleForm.elements.auto_redistribute.checked = Boolean(workspace.schedule?.auto_redistribute);
+    }
     redistribute.querySelector("button").disabled = !workspace.schedule || workspace.paused;
     const calendar = byId("roadmap-calendar");
     calendar.replaceChildren(...calendarRows(workspace));
@@ -152,6 +169,7 @@
     const active = () => manager.open && view === opened && accountEpoch === epoch && currentAnalysis === analysis;
     const selected = taskForm.elements.task.value;
     pending = true;
+    taskForm.inert = scheduleForm.inert = true;
     status.textContent = "Plan yenilənir…";
     try {
       let issue;
@@ -165,6 +183,8 @@
       });
       if (!active()) return;
       if (result) {
+        if (action.kind === "edit" || action.kind === "add") taskDirty = false;
+        if (action.kind === "schedule") scheduleDirty = false;
         render(result.workspace, selected);
         status.textContent = "Dəyişikliklər saxlanıldı.";
       } else {
@@ -176,6 +196,7 @@
       }
     } finally {
       pending = false;
+      taskForm.inert = scheduleForm.inert = false;
     }
   }
 
@@ -184,6 +205,7 @@
     if (!workspace || manager.open) return;
     view++;
     status.textContent = "";
+    taskDirty = scheduleDirty = false;
     bookmarksOnly.checked = false;
     render(workspace);
     redistribute.elements.from_day.value = 1;
@@ -192,6 +214,10 @@
 
   taskForm.elements.task.onchange = () => {
     const workspace = roadmap()?.workspace;
+    if (taskDirty && !confirmUi(discardMessage)) {
+      taskForm.elements.task.value = selectedTask;
+      return;
+    }
     if (workspace) fillEditor(workspace, taskForm.elements.task.value);
   };
   taskForm.onsubmit = event => {
@@ -281,7 +307,20 @@
     }
   };
 
-  for (const dialog of [manager, library]) {
-    dialog.querySelector("[data-roadmap-close]").onclick = () => dialog.close();
-  }
+  const canClose = () => !(taskDirty || scheduleDirty) || confirmUi(discardMessage);
+  manager.querySelector("[data-roadmap-close]").onclick = () => {
+    if (canClose()) manager.close();
+  };
+  manager.addEventListener("cancel", event => {
+    if (!canClose()) event.preventDefault();
+  });
+  manager.addEventListener("close", () => {
+    if (manager.open) return;
+    taskForm.reset();
+    taskForm.elements.task.replaceChildren();
+    scheduleForm.reset();
+    byId("roadmap-calendar").replaceChildren();
+    byId("roadmap-resources").replaceChildren();
+  });
+  library.querySelector("[data-roadmap-close]").onclick = () => library.close();
 })();

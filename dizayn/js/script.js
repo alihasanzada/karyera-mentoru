@@ -2137,6 +2137,7 @@ function clearAccountState() {
   if (privacy?.open) privacy.close();
   const applications = document.querySelector("#applications-modal");
   if (applications.open) applications.close();
+  window.kmResetApplicationUndo?.();
   const sessions = document.querySelector("#sessions-modal");
   if (sessions?.open) sessions.close();
   apiUser = null;
@@ -3276,7 +3277,6 @@ document.querySelector("#to-top").addEventListener("click", () => {
   canTrackMouse.addEventListener("change", resetParallax);
   wide.addEventListener("change", resetParallax);
 
-  if (!motionOK) return;
 
   // Etiketdə yazı makinası effekti
   const kicker = document.querySelector("#kicker-text");
@@ -3296,7 +3296,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
   let deleting = true;
   let pause = 75; // ilk dəfə ~3 saniyə gözlə
 
-  setInterval(() => {
+  function tick() {
     if (pause > 0) {
       pause--;
       return;
@@ -3315,5 +3315,19 @@ document.querySelector("#to-top").addEventListener("click", () => {
       }
     }
     kicker.textContent = phrase(index).slice(0, length);
-  }, TICK);
+  }
+
+  let timer;
+  function syncKicker() {
+    clearInterval(timer);
+    index = 0;
+    length = phrase(0).length;
+    deleting = true;
+    pause = PAUSE_TICKS;
+    kicker.textContent = phrase(0);
+    if (!reduceMotion) timer = setInterval(tick, TICK);
+  }
+  document.addEventListener("km:motion", syncKicker);
+  document.addEventListener("km:lang", syncKicker);
+  syncKicker();
 })();

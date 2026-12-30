@@ -730,6 +730,17 @@ section[id] {
   background: var(--bg);
 }
 
+.cv-form, .cv-form .field {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.cv-form .btn, .result-head .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .cv-form:hover {
   box-shadow: none;
 }
@@ -4230,13 +4241,9 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
 }
 
 .usability-onboarding {
-  position: fixed;
-  inset-inline: 1rem;
-  bottom: 1rem;
-  max-width: 26rem;
-  z-index: 30;
+  width: min(40rem, calc(100% - 2rem));
+  margin: 1rem auto;
   padding: 1rem;
-  margin-inline: auto;
 }
 
 html[data-large-text] {
@@ -4267,6 +4274,8 @@ html[data-reduce-motion] .hero-visual {
   html.print-analysis #cv-yoxla > :not(:has(#result)):not(#result),
   html.print-analysis #cv-yoxla :has(#result) > :not(:has(#result)):not(#result),
   html.print-analysis #result button,
+  html.print-analysis #result .km-details > summary,
+  html.print-analysis #result .tabs,
   html.print-analysis #km-card {
     display: none !important;
   }

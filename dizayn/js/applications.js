@@ -27,6 +27,9 @@
   filter.replaceChildren(new Option("Hamısı", ""),
     ...statuses.map(([value, label]) => new Option(label, value)));
 
+  const retry = document.querySelector("#applications-retry");
+  let loaded = false;
+  let initialFields = {};
   let items = [];
   let evaluations = new Map();
   let view = 0;
@@ -42,8 +45,10 @@
     undo.hidden = true;
   }
 
+  window.kmResetApplicationUndo = clearUndo;
+
   undo.addEventListener("click", () => {
-    if (!deletedId || !apiUser || busy) return;
+    if (!deletedId || !apiUser || !loaded || busy) return;
     send(undo, () => sendJson("/api/applications/" + deletedId + "/undo-delete", {}), restored => {
       clearUndo();
       items = [restored, ...items];
@@ -56,6 +61,11 @@
     warnedKey = "";
     duplicateWarning.hidden = true;
     duplicateMessage.textContent = "";
+  }
+
+  function canDiscard() {
+    return !loaded || Object.entries(initialFields).every(([key, value]) => form.elements[key].value === value)
+      || confirmUi("Müraciətdə yadda saxlanılmamış dəyişikliklər var. Dəyişikliklər silinsin?");
   }
 
   function setEditor(item) {
@@ -76,6 +86,7 @@
       form.elements.company.focus();
     }
     evaluationSelect.value = item?.evaluation_id ? String(item.evaluation_id) : "";
+    initialFields = Object.fromEntries(new FormData(form));
   }
 
   function normalize(value) {
@@ -119,6 +130,7 @@
         cv.type = "button";
         cv.className = "btn btn-ghost";
         cv.addEventListener("click", () => {
+          if (!canDiscard()) return;
           dialog.close();
           openAnalysisFromCabinet({api: true, partial: true, id: String(linked.id)});
         });
@@ -141,7 +153,10 @@
         }
       }, (updated) => {
         items = items.map((row) => row.id === updated.id ? updated : row);
-        if (editing?.id === updated.id) form.elements.status.value = updated.status;
+        if (editing?.id === updated.id) {
+          if (form.elements.status.value === initialFields.status) form.elements.status.value = updated.status;
+          initialFields.status = updated.status;
+        }
         paint();
         status.textContent = "Status yeniləndi.";
       }));
@@ -169,22 +184,27 @@
       const edit = text("button", "Redaktə et");
       edit.className = "btn btn-ghost";
       edit.type = "button";
-      edit.addEventListener("click", () => setEditor(item));
+      edit.addEventListener("click", () => {
+        if (canDiscard()) setEditor(item);
+      });
       const archive = text("button", item.archived ? "Bərpa et (temporary)" : "Arxivlə (temporary)");
       archive.className = "btn btn-ghost";
       archive.type = "button";
-      archive.addEventListener("click", () => send(archive, () => sendJson(
-        "/api/applications/" + item.id, {archived: !item.archived}, "PATCH",
-      ), (updated) => {
-        items = items.map(row => row.id === updated.id ? updated : row);
-        if (editing?.id === updated.id) {
-          setEditor(null);
-          add.open = false;
-        }
-        paint();
-        archiveView.focus();
-        status.textContent = updated.archived ? "Müraciət arxivləndi." : "Müraciət bərpa edildi.";
-      }));
+      archive.addEventListener("click", () => {
+        if (editing?.id === item.id && !canDiscard()) return;
+        return send(archive, () => sendJson(
+          "/api/applications/" + item.id, {archived: !item.archived}, "PATCH",
+        ), (updated) => {
+          items = items.map(row => row.id === updated.id ? updated : row);
+          if (editing?.id === updated.id) {
+            setEditor(null);
+            add.open = false;
+          }
+          paint();
+          archiveView.focus();
+          status.textContent = updated.archived ? "Müraciət arxivləndi." : "Müraciət bərpa edildi.";
+        });
+      });
       if (!item.archived) controls.append(select, edit);
       else controls.append(text("p", statusLabels.get(item.status) || item.status));
       controls.append(archive, remove);
@@ -265,6 +285,7 @@
     const owner = apiUser?.id;
     const active = () => dialog.open && view === current && apiUser?.id === owner;
     busy = control.disabled = submit.disabled = list.inert = board.inert = cancel.disabled = saveDuplicate.disabled = true;
+    form.inert = undo.disabled = true;
     exportButton.disabled = true;
     status.textContent = "Yüklənir…";
     try {
@@ -278,6 +299,8 @@
     } finally {
       if (active()) {
         busy = control.disabled = submit.disabled = list.inert = board.inert = cancel.disabled = saveDuplicate.disabled = false;
+        form.inert = submit.disabled = saveDuplicate.disabled = undo.disabled = !loaded;
+        retry.hidden = loaded;
         exportButton.disabled = !visibleItems().length;
       }
     }
@@ -290,6 +313,12 @@
     setEditor(null);
     add.open = false;
     dialog.showModal();
+    loadApplications();
+  });
+  retry.addEventListener("click", loadApplications);
+  function loadApplications() {
+    loaded = false;
+    retry.hidden = true;
     send(submit, () => Promise.all([
       api("/api/applications?include_archived=true"),
       api("/api/history?kind=evaluation").catch(() => null),
@@ -301,11 +330,18 @@
       ));
       evaluationSelect.disabled = !history;
       evaluationError.hidden = Boolean(history);
+      setEditor(null);
+      loaded = true;
       add.open = items.length === 0;
       paint();
     });
+  }
+  document.querySelector("#applications-close").addEventListener("click", () => {
+    if (canDiscard()) dialog.close();
   });
-  document.querySelector("#applications-close").addEventListener("click", () => dialog.close());
+  dialog.addEventListener("cancel", event => {
+    if (!canDiscard()) event.preventDefault();
+  });
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     ++view;
@@ -325,7 +361,7 @@
     list.replaceChildren();
     board.replaceChildren();
     summary.replaceChildren();
-    clearUndo();
+    loaded = false;
   });
   filter.addEventListener("change", paint);
   archiveView.addEventListener("change", paint);
@@ -342,7 +378,7 @@
   });
   form.addEventListener("submit", (event) => {
     event.preventDefault();
-    if (!apiUser || !dialog.open || busy || submit.disabled) return;
+    if (!apiUser || !dialog.open || !loaded || busy || submit.disabled) return;
     const data = Object.fromEntries(new FormData(form));
     const id = editing?.id;
     const key = applicationKey(data);

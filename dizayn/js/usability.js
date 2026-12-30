@@ -57,6 +57,8 @@
     document.dispatchEvent(new CustomEvent("km:motion"));
   }
 
+  systemReducedMotion.addEventListener("change", () => accessibility(currentValues()));
+
   function apply(values) {
     if (values.theme === "system") {
       try { localStorage.removeItem("tema"); } catch {}
@@ -203,11 +205,18 @@
       location.hash = "#cv-yoxla";
     }
   });
+  let collapsedResult;
   byId("result-print").onclick = () => {
+    collapsedResult = document.querySelector("#result .km-details:not([open])");
+    if (collapsedResult) collapsedResult.open = true;
     root.classList.add("print-analysis");
     window.print();
   };
-  window.addEventListener("afterprint", () => root.classList.remove("print-analysis"));
+  window.addEventListener("afterprint", () => {
+    root.classList.remove("print-analysis");
+    if (collapsedResult) collapsedResult.open = false;
+    collapsedResult = null;
+  });
   window.kmUsability = {accountChanged, sessionExpired, profileSaved() { profileDirty = false; }};
   accountChanged(getCurrentUser());
 })();

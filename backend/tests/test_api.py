@@ -269,6 +269,16 @@ def test_roadmap_workspace_tasks_schedule_bookmarks_and_catalog(api, evaluation)
     change("redistribute", from_day=2)
     days = {task["id"]: task["day"] for task in current["tasks"]}
     assert days["foundation-0"] == 2 and days[custom["id"]] == 3 and days["practice-0"] == 8
+    def mentor_plan():
+        with factory() as db:
+            raw = mentor._contents(db, 1, "Plan?", identifier, False, [])
+        for private in ("Private note", "Edited task", "My task", "2026-12-30"):
+            assert private not in raw
+        return json.loads(raw)["context"]["plan"]
+
+    phases = mentor_plan()["phases"]
+    assert phases[0]["next_period"] == 2 and phases[0]["total"] == 2
+    assert phases[2]["total"] == 0 and phases[2]["next_period"] is None
     resource_id = initial["resources"][0]["id"]
     change("bookmark", id=resource_id, bookmarked=True)
     change("report", id=resource_id, reason="outdated")
@@ -276,6 +286,7 @@ def test_roadmap_workspace_tasks_schedule_bookmarks_and_catalog(api, evaluation)
     assert current["resources"][0]["bookmarked"] and current["resources"][0]["reported"]
 
     change("pause", paused=True)
+    assert mentor_plan()["paused"] is True
     assert client.put(f"{base}/tasks/{custom['id']}", cookies=owner, json={"completed": True}).status_code == 409
     change("pause", paused=False)
     for task_id in ("foundation-0", "practice-0", custom["id"]):
@@ -284,6 +295,7 @@ def test_roadmap_workspace_tasks_schedule_bookmarks_and_catalog(api, evaluation)
         {"evaluation_id": identifier, "title": "workspace.pdf", "paused": False, "completed": True},
     ]
     assert client.get("/api/roadmap/catalog", cookies=other).json() == []
+    assert mentor_plan()["phases"][0]["completed"] == 2
     persisted = client.get(base, cookies=owner).json()["workspace"]
     assert next(task for task in persisted["tasks"] if task["id"] == custom["id"])["note"] == "Private note"
     exported = client.get("/api/account/export", cookies=owner).json()

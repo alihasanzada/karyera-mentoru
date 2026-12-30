@@ -111,6 +111,13 @@
     <p id="session-notice" class="demo-warning" hidden>Sessiyanın vaxtı bitmək üzrədir. (temporary)</p>
   </div>
 
+  <aside class="card usability-onboarding" id="usability-onboarding" hidden aria-labelledby="onboarding-heading">
+    <h2 id="onboarding-heading">İlk addımlar (temporary)</h2>
+    <p>İxtisasını seç, CV-ni yüklə və nəticəni şəxsi kabinetdə aç. İnkişaf planı növbəti addımları göstərir.</p>
+    <a class="btn btn-primary" href="#cv-yoxla">CV yoxla</a>
+    <button type="button" class="btn btn-ghost" id="onboarding-dismiss">Bağla</button>
+  </aside>
+
   <main>
     <!-- ===== Şəxsi kabinet (yalnız daxil olmuş istifadəçi üçün, #kabinet ünvanında) ===== -->
     <section class="section cabinet" id="kabinet" aria-labelledby="cabinet-title" hidden>
@@ -967,13 +974,6 @@
     </div>
   </dialog>
 
-  <aside class="card usability-onboarding" id="usability-onboarding" hidden aria-labelledby="onboarding-heading">
-    <h2 id="onboarding-heading">İlk addımlar (temporary)</h2>
-    <p>İxtisasını seç, CV-ni yüklə və nəticəni şəxsi kabinetdə aç. İnkişaf planı növbəti addımları göstərir.</p>
-    <a class="btn btn-primary" href="#cv-yoxla">CV yoxla</a>
-    <button type="button" class="btn btn-ghost" id="onboarding-dismiss">Bağla</button>
-  </aside>
-
   <dialog class="modal" id="support-modal" aria-labelledby="support-title">
     <div class="modal-head"><h2 class="modal-title" id="support-title">Dəstək və rəy (temporary)</h2><button class="modal-close" data-usability-close type="button" aria-label="Bağla">×</button></div>
     <form class="auth-form" id="support-form">
@@ -1442,6 +1442,7 @@
     </section>
     <button type="button" class="btn btn-ghost" id="applications-export" disabled>Görünən müraciətləri CSV kimi endir (temporary)</button>
     <p id="applications-status" role="status"></p>
+    <button type="button" class="btn btn-ghost" id="applications-retry" hidden>Yenidən cəhd et</button>
     <button type="button" class="btn btn-ghost" id="application-undo" hidden>Silinməni geri qaytar (temporary)</button>
     <ul id="applications-list"></ul>
     <div class="applications-board" id="applications-board" hidden></div>
