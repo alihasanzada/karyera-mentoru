@@ -16,7 +16,7 @@ from app.db.database import get_db, upsert
 from app.config import settings
 from app.db.db_models import AccountEmailChallenge, AccountIdCursor, AuthenticatorFactor, AuthenticatorTicket, LoginChallenge, LoginSession, ResetChallenge, User
 from app.db.profile_migration import has_legacy_design_columns
-from app.deps import VERIFIED_SESSION_PREFIX, current_session, current_user
+from app.deps import AUTHENTICATOR_SESSION_PREFIX, VERIFIED_SESSION_PREFIX, current_session, current_user
 from app.models.schemas import ProfileInput
 from app.routers.profile import load_profile, store_profile
 from app.services import account_email, authenticator, login_otp
@@ -153,8 +153,11 @@ def _device_kind(user_agent: str) -> str | None:
     return None
 
 
-def _login(response: Response, request: Request, db: Session, user: User, *, otp_verified: bool = False):
-    token = (VERIFIED_SESSION_PREFIX if otp_verified else "") + secrets.token_urlsafe(32)
+def _login(response: Response, request: Request, db: Session, user: User, *,
+           otp_verified: bool = False, authenticator_verified: bool = False):
+    email_prefix = VERIFIED_SESSION_PREFIX if otp_verified else ""
+    factor_prefix = AUTHENTICATOR_SESSION_PREFIX if authenticator_verified else ""
+    token = email_prefix + factor_prefix + secrets.token_urlsafe(32)
     account = _public(user, load_profile(db, user.id))
     started_at = datetime.now(timezone.utc).replace(tzinfo=None)
     expires_at = started_at + timedelta(days=SESSION_DAYS)
@@ -259,6 +262,8 @@ def verify_signup(data: SignupVerification, request: Request, response: Response
 
 @router.post("/login", responses={202: {"description": "Email verification required"}})
 def login(data: Credentials, response: Response, request: Request, db: Session = Depends(get_db)):
+    attempt_limits = request.app.state.request_limits.login_attempts
+    reservation = attempt_limits.reserve(data.email)
     user = db.scalar(select(User).where(User.email == data.email))
     if not user:
         _hash_password(data.password, b"\0" * 16)
@@ -271,6 +276,7 @@ def login(data: Credentials, response: Response, request: Request, db: Session =
     db.refresh(user)
     if user.password_hash != verified_hash or user.email != data.email:
         raise denied
+    attempt_limits.verified(reservation)
     if settings.auth_mode == "email-otp":
         token = login_otp.issue(db, user)
         response.status_code = 202

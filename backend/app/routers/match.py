@@ -9,6 +9,8 @@ from app.services.history import save_record
 from app.services.matcher import list_fields, match_cv
 from app.services.privacy import ensure_current_policy, mask_contacts, start_cv
 
+from app.services.provider_budget import provider_budget_scope
+
 router = APIRouter(prefix="/api/match", tags=["Match"])
 
 
@@ -17,7 +19,7 @@ def get_fields():
     return list_fields()
 
 
-@router.post("/analyze", response_model=MatchResponse)
+@router.post("/analyze", response_model=MatchResponse, dependencies=[Depends(provider_budget_scope)])
 async def match_endpoint(
     file: UploadFile = File(...),
     field_id: str = Form(...),

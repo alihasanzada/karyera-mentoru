@@ -1,5 +1,4 @@
 import base64
-import logging
 import secrets
 from datetime import timedelta
 from functools import partial
@@ -29,15 +28,6 @@ router = APIRouter(prefix="/api/auth/google", tags=["Google sign-in"])
 COOKIE = "google_flow"
 PATH = "/api/auth/google"
 FLOW_SECONDS = 300
-
-
-class GoogleCallbackLogFilter(logging.Filter):
-    def filter(self, record: logging.LogRecord) -> bool:
-        if isinstance(record.args, tuple) and len(record.args) == 5:
-            client, method, target, version, status = record.args
-            if isinstance(target, str) and target.partition("?")[0].rstrip("/") == PATH + "/callback":
-                record.args = (client, method, PATH + "/callback", version, status)
-        return True
 
 
 def _enabled(request: Request) -> bool:

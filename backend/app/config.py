@@ -14,8 +14,14 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-flash-lite-latest"
     gemini_models: str = ""  # comma-separated fallback chain
 
+    gemini_account_attempts_per_minute: int = Field(default=8, ge=1)
+    gemini_account_attempts_per_day: int = Field(default=40, ge=1)
+    gemini_global_attempts_per_day: int = Field(default=300, ge=1)
+
     auth_mode: Literal["password", "email-otp"] = "password"
     verify_signup_email: bool = False
+    admin_audit_retention_days: int = Field(default=90, ge=1, le=3650)
+    security_alert_webhook_url: SecretStr = SecretStr("")
     google_client_id: str = ""
     google_client_secret: SecretStr = SecretStr("")
     google_redirect_uri: str = ""

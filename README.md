@@ -43,7 +43,13 @@ Create a Python Web Service from the deployment branch and leave the root direct
 blank. Use `pip install -r backend/requirements.txt` to build and
 `uvicorn app.main:app --app-dir backend --host 0.0.0.0 --port $PORT --workers 1`
 to start. Set the health check to `/health` and open `/dizayn/` for the redesigned site.
-Use one worker for the beta's in-process request limits.
+Run `python backend/check_private_artifacts.py` before committing. CI checks the same Git index for private file paths and populated credential fields in `.env.example`. Keep real credentials in the local ignored `.env` or the deployment secret store. This check complements [GitHub push protection](https://docs.github.com/en/code-security/concepts/secret-security/push-protection) for credentials embedded in code.
+
+See [Admin access](ADMIN-ACCESS.md) for support permissions and audit controls.
+
+See [Database backup and recovery](DATABASE-RECOVERY.md) for local snapshots and the isolated Neon restore procedure.
+
+Use one worker for the beta's in-process request limits. Password sign-in also allows eight attempts per normalized email in a two-minute window across IP addresses. A verified password clears the window. Password recovery keeps its own limits and remains available while password sign-in is throttled. Gemini has separate database-backed limits of 8 provider attempts per minute and 40 per UTC day per account, and 300 attempts per UTC day across the app. Set `GEMINI_ACCOUNT_ATTEMPTS_PER_MINUTE`, `GEMINI_ACCOUNT_ATTEMPTS_PER_DAY`, or `GEMINI_GLOBAL_ATTEMPTS_PER_DAY` to override these defaults. The counters survive restarts. Each fallback attempt counts, and a CV evaluation can dispatch more than one attempt. Cached results do not spend budget. These are request-count limits, separate from Gemini billing and token limits.
 
 Set these values in the Render Environment tab:
 

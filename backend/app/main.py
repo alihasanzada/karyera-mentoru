@@ -14,13 +14,15 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.config import BASE_DIR, settings
 from app.db import db_models  # noqa: F401  (registers ORM tables on Base.metadata)
 from app.db.application_migration import add_application_metadata
+from app.db.admin_audit_migration import add_admin_audit_details
 from app.db.database import Base, engine
 from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.db.session_migration import add_session_metadata
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import account, applications, auth, auth_factors, auth_google, auth_passkeys, chat, cv, evaluate, history, match, mentor, privacy, profile, roadmap, usability
+from app.routers import account, admin, applications, auth, auth_factors, auth_google, auth_passkeys, chat, cv, evaluate, history, match, mentor, privacy, profile, roadmap, usability
 from app.services.account_email import purge_expired_account_codes
+from app.services.admin_audit import purge_expired_admin_audit
 from app.routers.auth_google import purge_google_flows
 from app.routers.auth_passkeys import purge_passkey_flows
 from app.services.authenticator import purge_expired as purge_authenticator_state
@@ -28,7 +30,10 @@ from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
 from app.services.login_otp import purge_expired as purge_login_state
 from app.services.privacy import purge_expired_history
+from app.services.provider_budget import ProviderBudgetExceeded, purge_expired as purge_provider_usage
 from app.services.request_limits import BetaRequestLimits
+from app.services.security_alert_delivery import publish_security_alerts
+from app.services.security_events import ApiAccessLogFilter, SecurityEvents
 from app.services.upload_limits import RequestBodyLimit
 
 
@@ -40,9 +45,10 @@ DESIGNED_HTML_POLICY = (
 )
 
 
-async def maintain_retained_data(stop: asyncio.Event) -> None:
+async def maintain_retained_data(stop: asyncio.Event, security_events: SecurityEvents) -> None:
     minutes = 0
     while not stop.is_set():
+        await publish_security_alerts(security_events)
         try:
             await asyncio.to_thread(applications.purge_expired_trash)
         except Exception:
@@ -60,6 +66,14 @@ async def maintain_retained_data(stop: asyncio.Event) -> None:
             except Exception:
                 logging.getLogger(__name__).warning("Expired login state cleanup failed.")
             try:
+                await asyncio.to_thread(purge_provider_usage)
+            except Exception:
+                logging.getLogger(__name__).warning("Expired AI budget cleanup failed.")
+            try:
+                await asyncio.to_thread(purge_expired_admin_audit)
+            except Exception:
+                logging.getLogger(__name__).warning("Admin audit retention cleanup failed.")
+            try:
                 await asyncio.to_thread(purge_expired_history)
             except Exception:
                 logging.getLogger(__name__).warning("CV retention cleanup failed.")
@@ -73,34 +87,40 @@ async def maintain_retained_data(stop: asyncio.Event) -> None:
 async def lifespan(app: FastAPI):
     settings.check_render_config()
     access_logger = logging.getLogger("uvicorn.access")
-    oauth_log_filter = auth_google.GoogleCallbackLogFilter()
-    access_logger.addFilter(oauth_log_filter)
+    api_log_filter = ApiAccessLogFilter()
+    access_logger.addFilter(api_log_filter)
     Base.metadata.create_all(bind=engine)
     if engine.dialect.name == "sqlite":
         backfill_design_profiles(engine)
     backfill_analysis_privacy(engine)
     add_session_metadata(engine)
     add_application_metadata(engine)
+    add_admin_audit_details(engine)
     app.state.request_limits = BetaRequestLimits()
     app.state.evaluations = InFlight[EvaluationResponse]()
     app.state.roadmaps = InFlight[RoadmapResponse]()
     app.state.mentor_pending = set()
+    app.state.security_events = SecurityEvents()
     stop_cleanup = asyncio.Event()
-    cleanup = asyncio.create_task(maintain_retained_data(stop_cleanup)) if engine.url.database != ":memory:" else None
+    cleanup = None
+    if engine.url.database != ":memory:":
+        cleanup = asyncio.create_task(maintain_retained_data(stop_cleanup, app.state.security_events))
     try:
         yield
     finally:
-        access_logger.removeFilter(oauth_log_filter)
+        access_logger.removeFilter(api_log_filter)
         if cleanup:
             stop_cleanup.set()
             await cleanup
         await app.state.evaluations.close()
         await app.state.roadmaps.close()
+        await publish_security_alerts(app.state.security_events)
 
 
 app = FastAPI(title=settings.app_name, version="0.7.0", lifespan=lifespan)
 app.add_middleware(RequestBodyLimit)
 app.state.request_limits = BetaRequestLimits()
+app.state.security_events = SecurityEvents()
 
 
 @app.exception_handler(RequestValidationError)
@@ -117,6 +137,12 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
         details.append(detail)
     headers = {"Cache-Control": "no-store"} if request.url.path.startswith("/api/auth/") else None
     return JSONResponse({"detail": details}, status_code=422, headers=headers)
+
+
+@app.exception_handler(ProviderBudgetExceeded)
+async def provider_budget_error(request: Request, exc: ProviderBudgetExceeded):
+    request.app.state.security_events.observe_gemini_limit(global_limit=exc.global_limit)
+    return await http_exception_handler(request, exc)
 
 
 @app.exception_handler(AIAnalysisError)
@@ -140,6 +166,7 @@ async def apply_http_policies(request, call_next):
             location = " > ".join(f"{Path(frame.filename).name}:{frame.lineno}" for frame in frames[-6:])
             logging.getLogger(__name__).error("Request failed (%s) at %s", type(error).__name__, location)
             return await server_error(request, error)
+    app.state.security_events.observe(request.method, request.url.path, response.status_code)
     apply_browser_headers(response, designed=request.url.path.startswith("/dizayn/"))
     if request.url.path in {"/dizayn/", "/dizayn/index.html"}:
         # Revalidate the entry point so it discovers the current API client after a deploy.
@@ -165,6 +192,7 @@ app.include_router(auth_google.router)
 app.include_router(auth_factors.router)
 app.include_router(auth_passkeys.router)
 app.include_router(account.router)
+app.include_router(admin.router)
 app.include_router(cv.router)
 app.include_router(match.router)
 app.include_router(history.router)

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
 from app.db.database import get_db
-from app.db.db_models import AccountAvatar, AccountEmailChallenge, AnalysisRecord, ApplicationRecord, AuthenticatorFactor, BackupCode, GoogleFlow, GoogleIdentity, LoginActivity, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PasskeyCredential, PasskeyFlow, PrivacyPreferences, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences, UserProfile
+from app.db.db_models import AccountAvatar, AccountEmailChallenge, AdminGrant, AnalysisRecord, ApplicationRecord, AuthenticatorFactor, BackupCode, GoogleFlow, GoogleIdentity, LoginActivity, LoginSession, MentorConversation, MentorMessage, MentorMessageMeta, PasskeyCredential, PasskeyFlow, PrivacyPreferences, ProviderUsage, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, User, UserPreferences, UserProfile
 from app.deps import current_session, current_user
 from app.routers.applications import _out as application_data
 from app.routers.auth import (
@@ -82,6 +82,7 @@ def confirm_email_change(data: SignupVerification, response: Response, tasks: Ba
     old_email = user.email
     user.email = data.email
     try:
+        db.execute(delete(AdminGrant).where(AdminGrant.user_id == user.id))
         _delete_sessions(db, user.id)
         db.commit()
     except IntegrityError as error:
@@ -105,10 +106,11 @@ def delete_account(data: DeleteAccount, response: Response, login: LoginSession 
     delete_owned_history(db, client_id, ids)
     empty_conversations(db, user_id)
     db.execute(delete(ApplicationRecord).where(ApplicationRecord.client_id == client_id))
-    for model in (AccountAvatar, BackupCode, AuthenticatorFactor, GoogleIdentity, GoogleFlow, PasskeyCredential,
+    for model in (AccountAvatar, AdminGrant, BackupCode, AuthenticatorFactor, GoogleIdentity, GoogleFlow, PasskeyCredential,
                   PasskeyFlow, LoginActivity, PrivacyPreferences, UserPreferences, UserProfile):
         db.execute(delete(model).where(model.user_id == user_id))
     _delete_sessions(db, user_id)
+    db.execute(delete(ProviderUsage).where(ProviderUsage.scope == user_id))
     _sqlite_account_id(db, reserve=user_id)
     db.delete(user)
     db.commit()

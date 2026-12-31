@@ -118,11 +118,13 @@ def verify_factor(data: FactorCode, request: Request, response: Response, db: Se
     if factor is None or not factor.enabled:
         raise HTTPException(410, "Təsdiqin vaxtı bitib. Yenidən daxil ol.")
     code = data.code.get_secret_value().strip()
-    if not authenticator.verify_code(factor, code) and not authenticator.use_backup_code(db, user_id, code):
+    authenticator_verified = authenticator.verify_code(factor, code)
+    if not authenticator_verified and not authenticator.use_backup_code(db, user_id, code):
         row.attempts_left -= 1
         db.commit()
         raise HTTPException(400, "Autentifikator və ya ehtiyat kodu yanlışdır.")
     email_verified = row.email_verified
     db.delete(row)
     response.delete_cookie(authenticator.COOKIE, path="/api/auth")
-    return _login(response, request, db, db.get(User, user_id), otp_verified=email_verified)
+    return _login(response, request, db, db.get(User, user_id), otp_verified=email_verified,
+                  authenticator_verified=authenticator_verified)

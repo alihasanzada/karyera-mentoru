@@ -12,6 +12,8 @@ from app.services.matcher import ROLES
 from app.services.pdf_parser import PDFParseError, extract_text_from_pdf
 from app.services.privacy import ensure_current_policy, mask_contacts, start_cv
 
+from app.services.provider_budget import provider_budget_scope
+
 router = APIRouter(prefix="/api/cv", tags=["CV"])
 
 
@@ -85,7 +87,7 @@ async def upload_cv(file: UploadFile = File(...), consent: bool = Form(False), c
     )
 
 
-@router.post("/analyze", response_model=AnalyzeResponse)
+@router.post("/analyze", response_model=AnalyzeResponse, dependencies=[Depends(provider_budget_scope)])
 async def analyze_cv_endpoint(
     file: UploadFile = File(...),
     consent: bool = Form(False),

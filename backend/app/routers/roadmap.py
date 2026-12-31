@@ -13,6 +13,8 @@ from app.services.roadmap import build_response, generate_roadmap_plan, read_pla
 from app.services.privacy import ensure_current_policy, start_cv
 from app.services.roadmap_workspace import apply_action, attach_workspace, plan_tasks, save_workspace, workspace_state
 
+from app.services.provider_budget import provider_budget_scope
+
 router = APIRouter(prefix="/api/roadmap", tags=["Roadmap"])
 EVALUATION_NOT_FOUND = "Qiymətləndirmə tapılmadı."
 ROADMAP_NOT_FOUND = "Saxlanmış plan tapılmadı."
@@ -110,7 +112,7 @@ def get_roadmap(
     return load_saved_roadmap(db, client_id, evaluation_id, evaluation)
 
 
-@router.post("/{evaluation_id}", response_model=RoadmapResponse)
+@router.post("/{evaluation_id}", response_model=RoadmapResponse, dependencies=[Depends(provider_budget_scope)])
 async def create_roadmap(
     evaluation_id: int,
     request: Request,
@@ -182,7 +184,7 @@ def reset_progress(evaluation_id: int, client_id: str = Depends(get_client_id),
     return response
 
 
-@router.post("/{evaluation_id}/regenerate", response_model=RoadmapResponse)
+@router.post("/{evaluation_id}/regenerate", response_model=RoadmapResponse, dependencies=[Depends(provider_budget_scope)])
 async def regenerate_roadmap(evaluation_id: int, request: Request, user: User = Depends(current_user),
                              db: Session = Depends(get_db)):
     user_id = user.id

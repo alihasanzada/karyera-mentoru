@@ -11,6 +11,7 @@ from app.db.db_models import LoginSession, User
 
 # Earlier password-only sessions use URL-safe tokens without this prefix.
 VERIFIED_SESSION_PREFIX = "otp1."
+AUTHENTICATOR_SESSION_PREFIX = "mfa1."
 
 
 def current_session(session: str | None = Cookie(default=None), db: Session = Depends(get_db)) -> LoginSession:

@@ -20,6 +20,7 @@ TASK = ai.StructuredTask("test", "system", Result)
 @pytest.fixture
 def model_setup(monkeypatch):
     monkeypatch.setattr(ai, "get_client", lambda: object())
+    monkeypatch.setattr(ai, "reserve_provider_attempt", AsyncMock())
     monkeypatch.setattr(ai.settings, "gemini_models", "primary,backup")
     monkeypatch.setattr(ai, "ROUNDS", 1)
 

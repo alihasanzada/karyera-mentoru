@@ -7,9 +7,10 @@ from PIL import Image
 from sqlalchemy import select
 
 from app.config import settings
-from app.db.db_models import AccountEmailChallenge, ApplicationRecord, LoginSession, MentorMessage, User, UserProfile
+from app.db.db_models import AccountEmailChallenge, AdminAuditEvent, AdminGrant, ApplicationRecord, LoginSession, MentorMessage, ProviderUsage, User, UserProfile
 from app.routers import auth_google
 from app.services import account_email, login_otp
+from app.services.security_events import ApiAccessLogFilter
 from app.services.otp_email import EmailDeliveryError
 from test_account_otp import SIGNUP, database_client
 from auth_helpers import verify_login
@@ -66,6 +67,8 @@ def test_email_change_reauthenticates_and_revokes_previous_sessions(tmp_path, mo
         prior = verify_login(client, credentials).cookies["session"]
         verify_login(client, credentials)
         current = client.cookies["session"]
+        with factory.begin() as db:
+            db.add(AdminGrant(user_id=original["id"], role="support_viewer"))
         address = "changed-address@example.test"
         assert client.post("/api/account/email/request", json={"email": address, "password": "wrong"}).status_code == 403
         assert client.post("/api/account/email/request", json={**credentials, "email": address}).status_code == 202
@@ -80,6 +83,7 @@ def test_email_change_reauthenticates_and_revokes_previous_sessions(tmp_path, mo
         with factory() as db:
             assert not db.scalars(select(LoginSession)).all()
             assert db.get(User, original["id"]).email == address
+            assert db.get(AdminGrant, (original["id"], "support_viewer")) is None
             assert db.get(UserProfile, original["id"]) is not None
         assert client.post("/api/auth/login", json=credentials).status_code == 401
         verify_login(client, {**credentials, "email": address})
@@ -103,9 +107,13 @@ def test_avatar_is_reencoded_and_account_erasure_keeps_other_users_isolated(tmp_
         with Image.open(BytesIO(photo.content)) as avatar:
             assert avatar.size == (256, 256) and not avatar.getexif()
         with factory() as db:
+            db.add(AdminGrant(user_id=owner_id, role="support_viewer"))
+            db.add(AdminAuditEvent(actor_id=owner_id, action="support.summary.read"))
             db.add(MentorMessage(user_id=owner_id, question="My question", answer="My answer"))
             db.add(MentorMessage(user_id=other_id, question="Other question", answer="Other answer"))
             db.add(ApplicationRecord(client_id=f"user-{owner_id}", company="Example", position="Intern", applied_date=date.today()))
+            db.add_all(ProviderUsage(scope=scope, period=86400, window_start=0, attempts=1)
+                       for scope in (0, owner_id, other_id))
             db.commit()
         assert client.request("DELETE", "/api/account", json={
             "password": "wrong", "confirm_email": SIGNUP["email"],
@@ -118,6 +126,9 @@ def test_avatar_is_reencoded_and_account_erasure_keeps_other_users_isolated(tmp_
             assert db.get(User, other_id) is not None
             assert db.scalars(select(MentorMessage.user_id)).all() == [other_id]
             assert not db.scalars(select(ApplicationRecord)).all()
+            assert set(db.scalars(select(ProviderUsage.scope))) == {0, other_id}
+            assert db.get(AdminGrant, (owner_id, "support_viewer")) is None
+            assert db.scalar(select(AdminAuditEvent.actor_id)) == owner_id
         assert client.get("/api/account/avatar").status_code == 401
         recreated = client.post("/api/auth/signup", json=SIGNUP)
         assert recreated.json()["id"] > owner_id
@@ -165,6 +176,6 @@ def test_google_callback_access_log_omits_query_credentials():
         record = logging.LogRecord("uvicorn.access", logging.INFO, __file__, 1, '%s - "%s %s HTTP/%s" %d', (
             "local", "GET", target, "1.1", 303,
         ), None)
-        assert auth_google.GoogleCallbackLogFilter().filter(record)
+        assert ApiAccessLogFilter().filter(record)
         assert "synthetic-secret" not in record.getMessage()
         assert "/api/auth/google/callback" in record.getMessage()

@@ -1,6 +1,6 @@
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint
+from sqlalchemy import BigInteger, Date, DateTime, ForeignKey, Index, LargeBinary, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.database import Base
@@ -268,6 +268,42 @@ class SupportRequest(Base):
     email: Mapped[str | None] = mapped_column(String(254), nullable=True)
     message: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class AdminGrant(Base):
+    __tablename__ = "admin_grants"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    role: Mapped[str] = mapped_column(String(40), primary_key=True)
+
+
+class AdminSupportStatus(Base):
+    __tablename__ = "admin_support_status"
+
+    support_id: Mapped[int] = mapped_column(ForeignKey("support_requests.id", ondelete="CASCADE"), primary_key=True)
+    status: Mapped[str] = mapped_column(String(16))
+
+
+class AdminAuditEvent(Base):
+    __tablename__ = "admin_audit_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    # Keep the audit record when an operator account is erased.
+    actor_id: Mapped[int]
+    action: Mapped[str] = mapped_column(String(64))
+    target_id: Mapped[int | None]
+    previous_status: Mapped[str | None] = mapped_column(String(16))
+    new_status: Mapped[str | None] = mapped_column(String(16))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
+
+
+class ProviderUsage(Base):
+    __tablename__ = "provider_usage"
+
+    scope: Mapped[int] = mapped_column(primary_key=True)
+    period: Mapped[int] = mapped_column(primary_key=True)
+    window_start: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    attempts: Mapped[int]
 
 
 class PrivacyPreferences(Base):

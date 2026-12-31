@@ -21,6 +21,8 @@ from app.services.mentor_conversations import (
 )
 from app.services.privacy import ensure_current_policy, lock_account, policy_for
 
+from app.services.provider_budget import provider_budget_scope
+
 router = APIRouter(prefix="/api/mentor", tags=["Mentor"])
 MENTOR = define_task("mentor", "mentor.txt", MentorReply)
 
@@ -183,7 +185,7 @@ async def _ask(db: Session, user_id: int, identifier: int, question: str, *,
     return result
 
 
-@router.post("", response_model=MentorReply)
+@router.post("", response_model=MentorReply, dependencies=[Depends(provider_budget_scope)])
 async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
     turn = await _ask(db, user.id, 0, payload.question, legacy_evaluation_id=payload.evaluation_id)
     return MentorReply(answer=turn["answer"])
@@ -312,14 +314,14 @@ async def _scoped_question(request: Request, db: Session, user_id: int, identifi
         pending.discard(key)
 
 
-@router.post("/conversations/{identifier}/messages")
+@router.post("/conversations/{identifier}/messages", dependencies=[Depends(provider_budget_scope)])
 async def send_message(identifier: int, payload: MentorRequest, request: Request, user: User = Depends(current_user),
                        db: Session = Depends(get_db)):
     return await _scoped_question(request, db, user.id, identifier, payload.question,
                                   evaluation_id=payload.evaluation_id)
 
 
-@router.post("/conversations/{identifier}/messages/{message_id}/regenerate")
+@router.post("/conversations/{identifier}/messages/{message_id}/regenerate", dependencies=[Depends(provider_budget_scope)])
 async def regenerate_message(identifier: int, message_id: int, request: Request, user: User = Depends(current_user),
                              db: Session = Depends(get_db)):
     # This action has no payload. Consume its request event before watching for disconnects.

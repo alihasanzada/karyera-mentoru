@@ -13,6 +13,8 @@ from app.services.evaluator import evaluate_cv
 from app.services.history import save_record
 from app.services.privacy import ensure_current_policy, mask_contacts, start_cv
 
+from app.services.provider_budget import provider_budget_scope
+
 router = APIRouter(prefix="/api/evaluate", tags=["Evaluate"])
 
 
@@ -61,7 +63,7 @@ async def preview_cv(
     }
 
 
-@router.post("", response_model=EvaluationResponse)
+@router.post("", response_model=EvaluationResponse, dependencies=[Depends(provider_budget_scope)])
 async def evaluate_endpoint(
     request: Request,
     response: Response,
