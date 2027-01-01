@@ -192,6 +192,7 @@
               <div class="field">
                 <label class="field-label" for="profile-major">İxtisas</label>
                 <select id="profile-major" class="select" aria-describedby="profile-major-error"></select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
                 <p class="field-error" id="profile-major-error" role="alert"></p>
               </div>
               <div class="field">
@@ -307,7 +308,7 @@
           <p class="stat-text">günə qədər gündəlik plan</p>
         </div>
         <div class="stat-item">
-          <p class="stat-num"><span data-count="15">15</span><small>AZN</small></p>
+          <p class="stat-num"><span data-count="19">19</span><small>AZN</small></p>
           <p class="stat-text">planlaşdırılan aylıq Premium qiyməti</p>
         </div>
       </div>
@@ -395,6 +396,7 @@
               <option value="">İxtisasını seç</option>
               <!-- Qalan ixtisaslar js/script.js-dəki SPECIALTY_GROUPS siyahısından avtomatik əlavə olunur -->
             </select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
             <p class="field-error" id="cv-major-error" role="alert"></p>
           </div>
 
@@ -595,6 +597,10 @@
           Ayda analiz limiti tətbiq edilmir və Premium heç bir bölməni kilidləmir. Premium düyməsi yalnız planın önizləməsini göstərir. Vakansiyalar nümunədir.
         </p>
 
+        <div class="billing-switch segmented" role="group" aria-label="Abunəlik müddəti">
+          <button type="button" class="btn btn-ghost" data-billing="month" aria-pressed="true">Aylıq</button>
+          <button type="button" class="btn btn-ghost" data-billing="year" aria-pressed="false">İllik</button>
+        </div>
         <div class="pricing">
           <!-- Pulsuz -->
           <article class="card price-card reveal">
@@ -616,7 +622,7 @@
             <span class="price-badge">Planlaşdırılır</span>
             <h3 class="price-name">Premium Tələbə</h3>
             <p class="price-desc">Planlaşdırılan plan. Hazırda yalnız önizləmə mövcuddur.</p>
-            <p class="price-amount"><span>15</span> AZN<small>/ay</small></p>
+            <p class="price-amount"><span id="premium-amount">19</span> AZN<small id="premium-period">/ay</small></p><p class="price-pilot" id="premium-saving" hidden>İlk il: 2 ay pulsuz · 38 AZN qənaət</p>
             <ul class="price-features">
               <li>Hazırda pulsuz planda olan bütün imkanlar</li>
               <li>Planlaşdırılır: canlı vakansiya uyğunluğu</li>
@@ -936,6 +942,7 @@
         <div class="field">
           <label class="field-label" for="reg-major">İxtisas</label>
           <select id="reg-major" class="select" aria-describedby="reg-major-error"></select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
           <p class="field-error" id="reg-major-error" role="alert"></p>
         </div>
         <div class="field">
@@ -1005,8 +1012,9 @@
     </div>
     <div class="pay-summary">
       <div><p class="pay-plan">Premium Tələbə</p><p class="pay-plan-note">Planlaşdırılan abunəlik</p></div>
-      <p class="pay-price"><strong>15</strong> AZN<small>/ay</small></p>
+      <p class="pay-price"><strong id="pay-amount">19</strong> AZN<small id="pay-period">/ay</small></p>
     </div>
+    <p id="pay-saving" class="price-pilot" hidden>İlk il: 2 ay pulsuz · 38 AZN qənaət</p>
     <p class="demo-warning" id="pay-note">Bu önizləmədə kart məlumatı daxil edilmir, abunəlik aktivləşmir və ödəniş alınmır.</p>
     <button type="button" class="btn btn-primary btn-block" id="pay-done">Bağla</button>
   </dialog>
@@ -1030,6 +1038,7 @@
       <button type="button" class="modal-close chat-close" id="chat-close" aria-label="Çatı bağla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
 
+    <div class="chat-history-tools"><button type="button" class="btn btn-ghost" id="chat-history">Söhbət tarixçəsi</button><p>Hörmətli ünsiyyət: təhqir və söyüş 24 saatlıq AI Mentor blokuna səbəb ola bilər.</p></div>
     <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Mesajlar"></div>
 
     <!-- Tez sual düymələri js/chat-data.js faylından yaradılır -->
@@ -1049,7 +1058,7 @@
   <script src="js/specialty-search.js"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=cv-consent-1"></script>
+  <script src="js/script.js?v=chatbot-2027-1"></script>
   <script src="js/applications.js"></script>
   <script src="js/yenilikler.js"></script>
   <script src="js/i18n-data.js"></script>

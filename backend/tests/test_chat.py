@@ -56,3 +56,41 @@ def test_chat_ai_error_is_forwarded(api, monkeypatch):
 
     assert response.status_code == 503
     assert response.json()["detail"] == "AI xidməti hazırda əlçatan deyil."
+
+
+def test_abuse_blocks_only_this_account_for_24_hours(api, monkeypatch):
+    from datetime import timedelta
+    from app.services import mentor_moderation
+    client, _ = api
+    owner = signup(client, "blocked@example.com")
+    other = signup(client, "other-chat@example.com")
+    generate = AsyncMock(return_value=MentorReply(answer="Salam!"))
+    monkeypatch.setattr(mentor, "generate_structured", generate)
+    now = mentor_moderation._now()
+    monkeypatch.setattr(mentor_moderation, "_now", lambda: now)
+    first = client.post("/api/mentor", cookies=owner, json={"question": "axmaq"})
+    assert first.status_code == 403 and "24 saat" in first.json()["detail"]
+    assert int(first.headers["retry-after"]) >= 86400
+    assert client.post("/api/mentor", cookies=owner, json={"question": "Salam"}).status_code == 403
+    assert generate.await_count == 0
+    assert client.post("/api/mentor", cookies=other, json={"question": "Salam"}).status_code == 200
+    monkeypatch.setattr(mentor_moderation, "_now", lambda: now + timedelta(days=1, seconds=1))
+    assert client.post("/api/mentor", cookies=owner, json={"question": "Python"}).status_code == 200
+
+
+def test_mentor_search_links_are_explicit_search_queries(api, monkeypatch):
+    client, _ = api
+    cookies = signup(client, "search-chat@example.com")
+    monkeypatch.setattr(mentor, "generate_structured", AsyncMock(return_value=MentorReply(answer="Python öyrən.")))
+    response = client.post("/api/mentor", cookies=cookies, json={"question": "Python video tap"})
+    assert response.status_code == 200
+    answer = response.json()["answer"]
+    assert "https://www.youtube.com/results?search_query=Python+video+tap" in answer
+    assert "https://www.google.com/search?q=Python+video+tap" in answer
+
+
+def test_normal_english_words_are_not_moderated():
+    from app.services.mentor_moderation import contains_abuse
+    assert not contains_abuse("I got a new job and a profile pic.")
+    assert contains_abuse("AXMAQ!")
+    assert contains_abuse("göt")

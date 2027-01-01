@@ -475,3 +475,32 @@ test("Premium preview opens and closes without collecting data or changing accou
   assert.deepEqual(requests.filter((r) => r.method !== "GET"), []);
   assert.equal(storage.has("profil:a@example.com"), false);
 });
+
+test("mentor preserves a new draft while history loads", async () => {
+  let complete;
+  const history = new Promise(resolve => { complete = resolve; });
+  const baseline = backend({}, []);
+  const app = await setup(async (url, options) => {
+    if (url === "/api/mentor/history") return history;
+    if (url === "/api/mentor") return {ok: true, json: async () => ({answer: "Salam!"})};
+    return baseline(url, options);
+  });
+  vm.runInContext("apiUser={id:1,email:'qa@example.test'}", app.context);
+  app.node("chat-input").value = "First question";
+  const pending = vm.runInContext("sendQuestion(chatInput.value)", app.context);
+  app.node("chat-input").value = "Next draft";
+  complete({ok:true,json:async()=>[]});
+  await pending;
+  assert.equal(app.node("chat-input").value, "Next draft");
+});
+
+test("monthly and annual premium prices update together", async () => {
+ const app = await setup(backend({}, []));
+ vm.runInContext("setBillingPeriod('year')", app.context);
+ assert.equal(app.node("premium-amount").textContent, "190");
+ assert.equal(app.node("pay-amount").textContent, "190");
+ assert.equal(app.node("premium-saving").hidden, false);
+ vm.runInContext("setBillingPeriod('month')", app.context);
+ assert.equal(app.node("premium-amount").textContent, "19");
+ assert.equal(app.node("pay-saving").hidden, true);
+});

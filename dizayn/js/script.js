@@ -1560,7 +1560,7 @@ cvForm.addEventListener("submit", async (event) => {
     firstInvalid = fileInput;
   }
 
-  if (!majorSelect.value) {
+  if (!majorSelect.value || (apiMode && !apiFields.some(f => f.id === majorSelect.value))) {
     majorError.textContent = "İxtisasını seç.";
     majorSelect.classList.add("is-invalid");
     firstInvalid = firstInvalid || majorSelect;
@@ -1898,7 +1898,7 @@ registerForm.addEventListener("submit", async (event) => {
     fieldError("reg-email", isValidEmail(email) ? "" : "Düzgün e-poçt ünvanı yaz."),
     fieldError("reg-pass", pass.length >= minPass ? "" : `Şifrə ən azı ${minPass} simvol olmalıdır.`),
     fieldError("reg-pass2", pass2 && pass2 === pass ? "" : "Şifrələr eyni deyil."),
-    fieldError("reg-major", major ? "" : "İxtisasını seç."),
+    fieldError("reg-major", apiFields.some(f => f.id === major) ? "" : "İxtisasını seç."),
     fieldError("reg-consent", consent ? "" : "Davam etmək üçün razılığını təsdiqlə."),
   ];
 
@@ -2367,6 +2367,21 @@ updateView();
 
 // ===== Premium önizləməsi =====
 const paymentPreview = document.querySelector("#pay-modal");
+function setBillingPeriod(period) {
+  const annual = period === "year";
+  document.querySelector("#premium-amount").textContent = annual ? "190" : "19";
+  document.querySelector("#premium-period").textContent = annual ? "/il" : "/ay";
+  document.querySelector("#premium-saving").hidden = !annual;
+  document.querySelector("#pay-amount").textContent = annual ? "190" : "19";
+  document.querySelector("#pay-period").textContent = annual ? "/il" : "/ay";
+  document.querySelector("#pay-saving").hidden = !annual;
+  document.querySelectorAll("[data-billing]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.billing === period));
+  });
+}
+document.querySelectorAll("[data-billing]").forEach(button => {
+  button.addEventListener("click", () => setBillingPeriod(button.dataset.billing));
+});
 document.querySelector('[data-plan="premium"]').addEventListener("click", () => paymentPreview.showModal());
 ["#pay-close", "#pay-done"].forEach((selector) => {
   document.querySelector(selector).addEventListener("click", () => paymentPreview.close());
@@ -2424,6 +2439,26 @@ function findAnswer(question) {
 }
 
 // AI cavabı: "- " və "1." ilə başlayan sətirlər siyahı olur (HTML kimi oxunmur)
+function appendMessageText(element, text) {
+  const pattern = /https:\/\/[^\s<>]+/g;
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    const span = document.createElement("span");
+    span.textContent = text.slice(start, match.index);
+    element.appendChild(span);
+    const link = document.createElement("a");
+    link.href = match[0];
+    link.textContent = match[0];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    element.appendChild(link);
+    start = match.index + match[0].length;
+  }
+  const tail = document.createElement("span");
+  tail.textContent = text.slice(start);
+  element.appendChild(tail);
+}
+
 function appendRichText(container, text) {
   let list = null;
   text.split(/\n+/).map((line) => line.trim()).filter(Boolean).forEach((line) => {
@@ -2436,12 +2471,12 @@ function appendRichText(container, text) {
         container.appendChild(list);
       }
       const li = document.createElement("li");
-      li.textContent = item[1];
+      appendMessageText(li, item[1]);
       list.appendChild(li);
     } else {
       list = null;
       const p = document.createElement("p");
-      p.textContent = clean;
+      appendMessageText(p, clean);
       container.appendChild(p);
     }
   });
@@ -2567,15 +2602,15 @@ async function sendQuestion(text) {
   const version = chatVersion;
   chatBusy = true;
   chatSend.disabled = true;
+  chatInput.value = "";
   await restoreMentorHistory();
   if (version !== chatVersion) return;
-  chatInput.value = "";
   addMessage("user", question);
   const status = showTyping();
   try {
     const reply = await sendJson("/api/mentor", {
       question,
-      evaluation_id: currentAnalysis ? Number(currentAnalysis.id) : null,
+      evaluation_id: currentAnalysis?.api ? Number(currentAnalysis.id) : null,
     }, "POST", 180000);
     if (version !== chatVersion) return;
     status.remove();
@@ -2584,7 +2619,7 @@ async function sendQuestion(text) {
     if (version !== chatVersion) return;
     status.remove();
     addMessage("bot", error.message);
-    if (!chatInput.value) chatInput.value = question;
+    if (error.status !== 403 && !chatInput.value) chatInput.value = question;
   } finally {
     if (version === chatVersion) {
       chatBusy = false;
@@ -2631,6 +2666,14 @@ document.querySelector("#chat-close").addEventListener("click", () => {
   chatFab.focus();
 });
 
+document.querySelector("#chat-history").addEventListener("click", async () => {
+  if (!apiUser) {
+    addMessage("bot", "Söhbət tarixçəsini görmək üçün hesabına daxil ol.");
+    return;
+  }
+  await restoreMentorHistory();
+  chatLog.scrollTop = 0;
+});
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sendQuestion(chatInput.value);
@@ -2747,16 +2790,33 @@ document.querySelector("#to-top").addEventListener("click", () => {
   document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
   document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
 
-  // Hədəf sahələr (backend-in real analiz edə bildiyi)
-  try {
-    apiFields = await api("/api/match/fields");
-    [majorSelect, regMajor, profileMajor].forEach(fillApiFieldSelect);
-    document.querySelector('label[for="cv-major"]').textContent = "İxtisas";
-    document.querySelector('label[for="reg-major"]').textContent = "İxtisas";
-    document.querySelector('label[for="profile-major"]').textContent = "İxtisas";
-  } catch (error) {
-    showToast(error.message, "error");
+  // Never submit demo specialty labels as server IDs after a failed fetch.
+  const fieldSelects = [majorSelect, regMajor, profileMajor];
+  const retries = document.querySelectorAll("[data-retry-fields]");
+  let loadingFields = false;
+  async function loadFields() {
+    if (loadingFields) return;
+    loadingFields = true;
+    fieldSelects.forEach(select => { select.disabled = true; });
+    retries.forEach(button => { button.hidden = true; });
+    try {
+      const fields = await api("/api/match/fields");
+      if (!Array.isArray(fields) || !fields.length) throw new Error("İxtisas siyahısı boşdur.");
+      apiFields = fields;
+      fieldSelects.forEach(fillApiFieldSelect);
+      fieldSelects.forEach(select => { select.disabled = false; });
+    } catch (error) {
+      fieldSelects.forEach(select => {
+        select.innerHTML = '<option value="">İxtisaslar yüklənmədi</option>';
+      });
+      retries.forEach(button => { button.hidden = false; });
+      showToast(error.message, "error");
+    } finally {
+      loadingFields = false;
+    }
   }
+  retries.forEach(button => button.addEventListener("click", loadFields));
+  await loadFields();
 
   // Artıq daxil olubsa (sessiya cookie-si), istifadəçini və tarixçəni yüklə
   try {

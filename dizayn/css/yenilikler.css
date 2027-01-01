@@ -381,3 +381,29 @@ html[lang="ru"] {
 @media (max-width: 760px) {
   .km-card-body { grid-template-columns: 1fr; }
 }
+
+/* Keep independent button outlines inside their boxes, including compact phone layouts. */
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn) {
+  outline: 1px solid color-mix(in srgb, var(--primary-light) 40%, transparent);
+  outline-offset: -1px;
+}
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):is(:hover, :focus-visible, :active, .km-pressed) {
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):focus-visible {
+  outline: 2px solid var(--primary-light);
+}
+.billing-switch { width: fit-content; max-width: 100%; margin: 0 auto 24px; gap: 8px; }
+.billing-switch button[aria-pressed="true"] { background: var(--primary); color: white; }
+.chat-history-tools { padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chat-history-tools p { font-size: .72rem; color: var(--muted); margin: 0; flex: 1 1 150px; }
+.msg-bot a { overflow-wrap: anywhere; text-decoration: underline; }
+@media (max-width: 760px) {
+  .km-copy { flex-wrap: wrap; gap: 8px; }
+  .km-copy > * { min-width: 0; }
+  .km-copy .input { flex: 1 1 100%; }
+  .chat-form { gap: 8px; }
+  .chat-form .input { min-width: 0; }
+  .segmented, .km-choice, .km-share-grid { gap: 6px; }
+}

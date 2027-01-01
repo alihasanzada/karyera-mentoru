@@ -77,6 +77,12 @@ class UserProfile(Base):
     profile_json: Mapped[str] = mapped_column(Text)
 
 
+class MentorBlock(Base):
+    __tablename__ = "mentor_blocks"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    blocked_until: Mapped[datetime] = mapped_column(DateTime)
+
+
 class MentorMessage(Base):
     __tablename__ = "mentor_messages"
     id: Mapped[int] = mapped_column(primary_key=True)

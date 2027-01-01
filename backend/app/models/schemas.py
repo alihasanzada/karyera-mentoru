@@ -253,7 +253,7 @@ MentorQuestion = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 
 class MentorTurn(BaseModel):
     question: MentorQuestion
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 
 
 class MentorRequest(BaseModel):
@@ -264,7 +264,7 @@ class MentorRequest(BaseModel):
 
 
 class MentorReply(BaseModel):
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 
 
 # --- Applications tracker ---
