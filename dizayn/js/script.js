@@ -438,6 +438,7 @@ function setFile(file) {
     return;
   }
   selectedFile = file;
+  document.querySelector("#cv-consent").checked = false;
   setFileError("");
   fileNameEl.textContent = file.name;
   fileSizeEl.textContent = formatSize(file.size);
@@ -447,6 +448,8 @@ function setFile(file) {
 
 function clearFile() {
   selectedFile = null;
+  document.querySelector("#cv-consent").checked = false;
+  setFileError("");
   fileInput.value = "";
   fileChip.hidden = true;
   dropzone.hidden = false;
@@ -1474,6 +1477,7 @@ function planStats(entry) {
 // Analizi CV Yoxla bölməsində (4 tabı ilə) göstər
 function presentAnalysis(entry) {
   const full = withSkills(entry);
+  result.dataset.evaluationId = entry.api ? entry.id : "";
   document.querySelector("#result-title").textContent = entry.api ? "Analiz nəticəsi" : "Nümunə analiz nəticəsi";
   renderResult({ name: entry.file }, entry.majorName || entry.major, entry.scores, entry.date, entry.api ? entry.total : null);
   if (entry.api) {

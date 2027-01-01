@@ -504,3 +504,11 @@ test("monthly and annual premium prices update together", async () => {
  assert.equal(app.node("premium-amount").textContent, "19");
  assert.equal(app.node("pay-saving").hidden, true);
 });
+
+test("removing and replacing a CV requires renewed consent", async () => {
+ const app = await setup(backend({}, []));
+ vm.runInContext("setFile({name:'first.pdf',type:'application/pdf',size:100})",app.context);
+ app.node("cv-consent").checked = true;
+ vm.runInContext("clearFile(); setFile({name:'second.pdf',type:'application/pdf',size:100})",app.context);
+ assert.equal(app.node("cv-consent").checked,false);
+});

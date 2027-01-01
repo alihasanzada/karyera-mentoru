@@ -216,7 +216,35 @@
   }
 
   function shareUrl() {
-    return location.origin + location.pathname;
+    return linkInput.value;
+  }
+
+  var sharedId = "";
+  var sharePending = false;
+  function resetShareIfChanged() {
+    var id = document.getElementById("result").dataset.evaluationId || "";
+    if (id !== sharedId || document.getElementById("result").hidden) {
+      sharedId = id;
+      linkInput.value = "";
+    }
+    return id;
+  }
+  async function ensureShareUrl() {
+    var id = resetShareIfChanged();
+    if (!id || document.getElementById("result").hidden) throw new Error("Paylaşmaq üçün saxlanmış CV analizini aç.");
+    if (linkInput.value) return linkInput.value;
+    if (sharePending) throw new Error("Link hazırlanır. Bir az gözlə.");
+    sharePending = true;
+    try {
+      var response = await fetch("/api/score-share/" + encodeURIComponent(id), { method: "POST", credentials: "same-origin" });
+      if (!response.ok) throw new Error("Paylaşım linki yaradıla bilmədi.");
+      var data = await response.json();
+      if (resetShareIfChanged() !== id || document.getElementById("result").hidden) throw new Error("Analiz dəyişdi.");
+      var url = new URL("score.html", location.href);
+      url.hash = data.token;
+      linkInput.value = url.href;
+      return linkInput.value;
+    } finally { sharePending = false; }
   }
 
   function shareText(d) {
@@ -237,6 +265,7 @@
   // Nəticə göstəriləndə kart avtomatik çəkilir
   var lastKey = "";
   function refreshCard() {
+    resetShareIfChanged();
     var data = readResult();
     if (!data.score && !data.bars.length) return;
     var key = JSON.stringify(data);
@@ -245,7 +274,7 @@
     current = data;
     drawCard(current).then(function () {
       img.src = canvas.toDataURL("image/png");
-      linkInput.value = shareUrl();
+      resetShareIfChanged();
     });
   }
 
@@ -360,6 +389,7 @@
 
   function share(target) {
     if (!current) return;
+    if (!shareUrl()) { toast("Əvvəlcə paylaşım linkini yarat.", "error"); return; }
     var url = encodeURIComponent(shareUrl());
     var text = encodeURIComponent(shareText(current));
     switch (target) {
@@ -376,9 +406,10 @@
     // Nəticə bloku açılanda və ya bal/ixtisas dəyişəndə kartı yenilə
     var resultEl = document.getElementById("result");
     var observer = new MutationObserver(function () {
+      resetShareIfChanged();
       if (!resultEl.hidden) scheduleRefresh();
     });
-    observer.observe(resultEl, { attributes: true, attributeFilter: ["hidden"] });
+    observer.observe(resultEl, { attributes: true, attributeFilter: ["hidden", "data-evaluation-id"] });
     observer.observe(document.getElementById("result-number"), { attributes: true, attributeFilter: ["data-count"] });
     observer.observe(document.getElementById("result-meta"), { childList: true, characterData: true, subtree: true });
     observer.observe(document.getElementById("result-bars"), { childList: true });
@@ -401,10 +432,24 @@
       if (s) share(s.dataset.share);
     });
     document.getElementById("km-download").addEventListener("click", download);
-    document.getElementById("km-copy").addEventListener("click", function () {
-      copyText(linkInput.value).then(function (ok) {
+    document.getElementById("km-copy").addEventListener("click", async function () {
+      try {
+        var url = await ensureShareUrl();
+        var ok = await copyText(url);
         toast(ok ? "Link kopyalandı." : "Kopyalamaq alınmadı, linki əl ilə seç.", ok ? "success" : "error");
-      });
+      } catch (error) { toast(error.message, "error"); }
+    });
+    document.getElementById("km-revoke").addEventListener("click", async function () {
+      var id = resetShareIfChanged();
+      if (!id || sharePending) return;
+      sharePending = true;
+      try {
+        var response = await fetch("/api/score-share/" + encodeURIComponent(id), {method: "DELETE", credentials: "same-origin"});
+        if (!response.ok) throw new Error("Link ləğv edilmədi.");
+        if (resetShareIfChanged() === id) linkInput.value = "";
+        toast("Paylaşım linki ləğv edildi.", "success");
+      } catch (error) { toast(error.message, "error"); }
+      finally { sharePending = false; }
     });
   }
 })();

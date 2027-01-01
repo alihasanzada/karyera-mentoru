@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="az">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>CV skoru | Karyera Mentoru</title>
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    main{max-width:540px;margin:8vh auto;padding:20px;text-align:center}
+    .public-score{padding:32px 20px}
+    .score-value{font-size:clamp(48px,15vw,105px);line-height:1.2;font-weight:700;color:var(--primary)}
+    .public-score .btn{margin-top:24px}
+  </style>
+</head>
+<body>
+<main><section class="card public-score">
+  <a class="logo" href="./">Karyera Mentoru</a>
+  <h1>CV analizi nəticəsi</h1>
+  <p id="share-status" role="status">Paylaşılmış skor yüklənir…</p>
+  <p class="score-value" id="shared-score" hidden></p>
+  <p>Yalnız CV balı paylaşılır; şəxsi məlumat və CV faylı göstərilmir.</p>
+  <a class="btn btn-primary" href="./#cv-yoxla">Öz CV-ni yoxla</a>
+</section></main>
+<script src="js/score.js"></script>
+</body>
+</html>
