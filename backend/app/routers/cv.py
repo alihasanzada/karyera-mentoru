@@ -29,6 +29,9 @@ async def read_pdf(file: UploadFile, *, field_id: str | None = None) -> tuple[st
     if not (file.filename or "").lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Yalnız PDF faylı qəbul olunur.")
 
+    if len(file.filename or "") > 255:
+        raise HTTPException(400, "Fayl adı maksimum 255 simvol ola bilər.")
+
     limit = settings.max_upload_mb * 1024 * 1024
     content = await file.read(limit + 1)
 

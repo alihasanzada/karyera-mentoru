@@ -386,6 +386,7 @@ function loadApiHistory() {
       major: item.field_id,
       majorName: fieldName(item.field_id),
       total: item.score ?? 0,
+      planProgress: item.plan_progress ?? null,
     }));
     return apiHistory;
   }).finally(() => {
@@ -438,6 +439,7 @@ function setFile(file) {
     return;
   }
   selectedFile = file;
+  document.querySelector("#cv-consent").checked = false;
   setFileError("");
   fileNameEl.textContent = file.name;
   fileSizeEl.textContent = formatSize(file.size);
@@ -447,6 +449,8 @@ function setFile(file) {
 
 function clearFile() {
   selectedFile = null;
+  document.querySelector("#cv-consent").checked = false;
+  setFileError("");
   fileInput.value = "";
   fileChip.hidden = true;
   dropzone.hidden = false;
@@ -1152,7 +1156,7 @@ async function generateApiPlan(analysis) {
   renderApiPlan(analysis);
   try {
     const roadmap = await api(`/api/roadmap/${analysis.id}`, { method: "POST" }, 180000);
-    if (epoch !== accountEpoch) return;
+    if (epoch !== accountEpoch || (currentAnalysis?.id !== analysis.id && !apiHistory.some(item => item.id === analysis.id))) return;
     roadmapReads.delete(analysis.id);
     apiRoadmaps.set(analysis.id, roadmap);
     showToast("21 günlük plan hazırdır!", "success");
@@ -1195,7 +1199,7 @@ async function renderApiPlan(analysis) {
   }
 
   const legacy = roadmap.format === "legacy_weekly";
-  document.querySelector(".segmented").hidden = legacy;
+  document.querySelector("#panel-plan .segmented").hidden = legacy;
 
   // Plan hələ yaradılmayıb — AI ilə yaratmaq düyməsi
   if (!roadmap.generated) {
@@ -1212,6 +1216,7 @@ async function renderApiPlan(analysis) {
     button.addEventListener("click", () => generateApiPlan(analysis));
     box.append(text, button);
     planDaysEl.appendChild(box);
+    appendPlanResources(analysis, roadmap, []);
     updatePlanProgress(0, 0);
     return;
   }
@@ -1279,6 +1284,7 @@ async function renderApiPlan(analysis) {
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = checked.has(id);
+        box.disabled = roadmapWrites.has(analysis.id);
         box.dataset.task = id;
         const span = document.createElement("span");
         span.textContent = `${task.title} — ${task.details}`;
@@ -1295,6 +1301,7 @@ async function renderApiPlan(analysis) {
     });
   });
 
+  appendPlanResources(analysis, roadmap, phases);
   updatePlanProgress(total, done);
 }
 
@@ -1354,16 +1361,19 @@ planDaysEl.addEventListener("change", async (event) => {
     const analysis = currentAnalysis;
     const epoch = accountEpoch;
     const box = event.target;
+    if (roadmapWrites.has(analysis.id)) { renderApiPlan(analysis); return; }
+    roadmapWrites.add(analysis.id);
     boxes.forEach((input) => { input.disabled = true; });
     try {
       const updated = await sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
         { completed: box.checked }, "PUT");
-      if (epoch !== accountEpoch) return;
+      if (epoch !== accountEpoch || (currentAnalysis?.id !== analysis.id && !apiHistory.some(item => item.id === analysis.id))) return;
       roadmapReads.delete(analysis.id);
       apiRoadmaps.set(analysis.id, updated);
     } catch (error) {
       if (epoch === accountEpoch) showToast(error.message, "error");
     } finally {
+      if (epoch === accountEpoch) roadmapWrites.delete(analysis.id);
       if (currentAnalysis === analysis) renderApiPlan(analysis);
     }
     return;
@@ -1387,53 +1397,102 @@ segments.forEach((btn) => {
 });
 
 // ===== 5. CV Yoxla — Tab 4: Vakansiya və tarixçə =====
-const JOB_TEMPLATES = [
-  { title: (r) => `${r} — təcrübə proqramı`, org: "Böyük yerli şirkət", type: "Staj · Bakı" },
-  { title: (r) => `Junior ${r}`, org: "Yerli startap", type: "Tam ştat · Bakı" },
-  { title: (r) => `${r} köməkçisi`, org: "Beynəlxalq şirkətin Bakı ofisi", type: "Hibrid" },
-  { title: (r) => `${r} (uzaqdan)`, org: "Xarici şirkət", type: "Uzaqdan · Part-time" },
+// A curated directory of real sources, not fabricated job listings or compatibility percentages.
+const JOB_SITES = [
+  ["Jobsearch.az", "https://classic.jobsearch.az/", "Müxtəlif yerli şirkətlər, təcrübə proqramları, maliyyə, texnologiya və idarəetmə elanları."],
+  ["Boss.az", "https://boss.az/", "Peşə və kateqoriyalar üzrə axtarış; maaş və iş rejimini elanda yoxla."],
+  ["Hellojob.az", "https://www.hellojob.az/search", "Region, kateqoriya, təcrübə və iş rejiminə görə vakansiya filtrləri."],
+  ["LinkedIn Jobs", "https://az.linkedin.com/jobs", "Beynəlxalq və yerli şirkətlər, təcrübələr, peşəkar əlaqələr və birbaşa müraciət."],
+  ["Dövlət Məşğulluq Agentliyi", "https://dma.gov.az/fealiyyet/funksional-istiqametler/mesgulluq-sahesinde-nezaret/vakansiya-banki", "Rəsmi vakansiya bankı; işaxtaranların qeydiyyatı və uyğun iş imkanları barədə məlumat."],
 ];
-
+const CORE_RESOURCES = [
+  ["Microsoft Learn — işəgötürən CV-ni necə qiymətləndirir (video)", "https://www.youtube.com/watch?v=ea45OfTx3w0"],
+  ["Microsoft Learn — karyera sualları və məsləhətlər (video)", "https://www.youtube.com/watch?v=NosgRd8gBpI"],
+  ["Microsoft Learn — müsahibəyə hazırlıq (video)", "https://www.youtube.com/watch?v=6dG7PKiygCU"],
+  ["LinkedIn — müsahibədə özünü ifadə etmək (video)", "https://www.youtube.com/watch?v=ji7aZWgeTgw"],
+  ["LinkedIn — müsahibə üçün 5 tövsiyə (video)", "https://www.youtube.com/watch?v=iIVuIIM_17w"],
+  ["Europass — CV hazırlamaq", "https://europass.europa.eu/en/create-europass-cv"],
+  ["Microsoft Learn — təlim və praktik modullar", "https://learn.microsoft.com/en-us/training/"],
+  ["Khan Academy — əsas biliklər və tapşırıqlar", "https://az.khanacademy.org/"],
+  ["Coursera — peşəkar sertifikat proqramları", "https://www.coursera.org/professional-certificates"],
+  ["LinkedIn Jobs — peşəkar profil və iş bazarı", "https://az.linkedin.com/jobs"],
+];
+function resourceLink(title, url) {
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.textContent = title;
+  return link;
+}
+function appendPlanResources(analysis, roadmap, phases) {
+  const box = document.createElement("section");
+  box.className = "plan-resource-box";
+  const heading = document.createElement("h5");
+  heading.className = "panel-subtitle";
+  heading.textContent = "İnkişaf üçün 10 tövsiyə olunan resurs";
+  box.appendChild(heading);
+  const resources = CORE_RESOURCES.map(item => [...item]);
+  const topic = String(analysis.major || "");
+  if (/frontend|backend|software|cyber|data|computer|developer|program|it-/.test(topic)) {
+    resources[7] = ["Harvard CS50 — kompüter elmlərinə giriş (video)", "https://www.youtube.com/watch?v=8mAITcNt710"];
+    resources[8] = ["freeCodeCamp — praktiki proqramlaşdırma kursları", "https://www.freecodecamp.org/"];
+    resources[9] = ["GitHub Skills — praktiki layihələr", "https://skills.github.com/"];
+  }
+  const list = document.createElement("ol");
+  list.className = "resource-links";
+  for (const [title, url] of resources) {
+    const li = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = "Tövsiyə olunur: " + title + " — ";
+    li.append(label, resourceLink(url, url));
+    list.appendChild(li);
+  }
+  box.appendChild(list);
+  // Context-specific recommendations are explicitly search URLs, not claims of verified video results.
+  const relevant = (roadmap.career_gap?.skills || []).filter(skill => skill.status !== "has").slice(0, 5);
+  if (relevant.length) {
+    const hint = document.createElement("p");
+    hint.textContent = "Çatışmayan bacarıqların üzrə əlavə axtarış:";
+    box.appendChild(hint);
+    const extra = document.createElement("ul");
+    relevant.forEach(skill => {
+      const li = document.createElement("li");
+      const query = encodeURIComponent(skill.skill + " tutorial");
+      const label = document.createElement("span");
+      label.textContent = skill.skill + " — ";
+      li.append(label, resourceLink("YouTube axtarışı", "https://www.youtube.com/results?search_query=" + query));
+      extra.appendChild(li);
+    });
+    box.appendChild(extra);
+  }
+  planDaysEl.appendChild(box);
+}
 function renderJobs(analysis) {
-  // Backend-də hələ vakansiya mənbəyi yoxdur — vakansiyalar demo olaraq qalır,
-  // amma API rejimində real sahə adı və real bacarıqlar istifadə olunur
-  const role = analysis.api ? analysis.majorRole || analysis.majorName : getRole(analysis.major);
-  const all = analysis.api
-    ? [...analysis.have, ...analysis.missing.map((s) => s.replace(/ \(qismən\)$/, ""))]
-    : getSkills(analysis.major);
-  if (analysis.api && !all.length) all.push("Kommunikasiya", "Komanda işi", "İngilis dili", "Excel");
-  const random = seededRandom(makeSeed(`${analysis.file}|${analysis.major}|vakansiya`));
-  const haveSet = new Set(analysis.have);
-
-  const jobs = JOB_TEMPLATES.map((tpl) => {
-    const required = shuffled(all, random).slice(0, 4);
-    const matched = required.filter((s) => haveSet.has(s)).length;
-    const match = Math.min(97, Math.max(30, Math.round((matched / 4) * 50 + analysis.total * 0.5)));
-    return { title: tpl.title(role), org: tpl.org, type: tpl.type, required, match };
-  }).sort((a, b) => b.match - a.match);
-
   const list = document.querySelector("#jobs-list");
   list.innerHTML = "";
-  jobs.forEach((job) => {
-    const level = job.match >= 70 ? "is-good" : "is-weak";
+  const role = analysis.majorRole || analysis.majorName || analysis.major || "";
+  const roleHint = document.querySelector("#jobs-role");
+  roleHint.textContent = "Axtarış üçün vəzifə: " + role;
+  for (const [name, url, description] of JOB_SITES) {
     const li = document.createElement("li");
     li.className = "job";
-    li.innerHTML = `
-      <div class="job-head">
-        <div>
-          <h5 class="job-title"></h5>
-          <p class="job-meta"></p>
-        </div>
-        <span class="job-match ${level}" aria-label="Nümunə uyğunluq ${job.match} faiz">${job.match}%</span>
-      </div>
-      <div class="bar" aria-hidden="true"><span class="bar-fill ${level}" style="--value: ${job.match}"></span></div>
-      <ul class="pill-list"></ul>`;
-    li.querySelector(".job-title").textContent = job.title;
-    li.querySelector(".job-meta").textContent = `${job.org} · ${job.type}`;
-    const pills = li.querySelector(".pill-list");
-    job.required.forEach((s) => pills.appendChild(makePill(s, haveSet.has(s) ? "have" : "missing")));
+    const title = document.createElement("h5");
+    title.className = "job-title";
+    title.textContent = name;
+    const meta = document.createElement("p");
+    meta.className = "job-meta";
+    meta.textContent = description;
+    li.append(title, meta, resourceLink("Saytı aç — " + name, url));
     list.appendChild(li);
-  });
+  }
+  if (role) {
+    const li = document.createElement("li");
+    li.className = "job";
+    li.appendChild(resourceLink("LinkedIn-də bu vəzifəni axtar",
+      "https://www.linkedin.com/jobs/search/?keywords=" + encodeURIComponent(role) + "&location=Azerbaijan"));
+    list.appendChild(li);
+  }
 }
 
 // Daxil olmuş istifadəçi yalnız öz analizlərini, qonaq isə qonaq analizlərini görür
@@ -1455,7 +1514,8 @@ function planStats(entry) {
   // API rejimi: plan backend-dən gəlir; yüklənməyibsə və ya yaradılmayıbsa, faiz yoxdur
   if (entry.api) {
     const roadmap = apiRoadmaps.get(entry.id);
-    if (!roadmap || !roadmap.generated) return { days: 21, done: 0, total: 0, percent: null };
+    if (!roadmap) return entry.planProgress || { days: 21, done: 0, total: 0, percent: null };
+    if (!roadmap.generated) return { days: 21, done: 0, total: 0, percent: null };
     const ids = roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
     const done = readApiPlanState(entry).filter((id) => ids.includes(id)).length;
     return { days: roadmap.format === "legacy_weekly" ? 90 : 21, done, total: ids.length, percent: ids.length ? Math.round((done / ids.length) * 100) : 0 };
@@ -1474,6 +1534,7 @@ function planStats(entry) {
 // Analizi CV Yoxla bölməsində (4 tabı ilə) göstər
 function presentAnalysis(entry) {
   const full = withSkills(entry);
+  result.dataset.evaluationId = entry.api ? entry.id : "";
   document.querySelector("#result-title").textContent = entry.api ? "Analiz nəticəsi" : "Nümunə analiz nəticəsi";
   renderResult({ name: entry.file }, entry.majorName || entry.major, entry.scores, entry.date, entry.api ? entry.total : null);
   if (entry.api) {
@@ -1560,7 +1621,7 @@ cvForm.addEventListener("submit", async (event) => {
     firstInvalid = fileInput;
   }
 
-  if (!majorSelect.value) {
+  if (!majorSelect.value || (apiMode && !apiFields.some(f => f.id === majorSelect.value))) {
     majorError.textContent = "İxtisasını seç.";
     majorSelect.classList.add("is-invalid");
     firstInvalid = firstInvalid || majorSelect;
@@ -1850,7 +1911,17 @@ function renderUser() {
   if (!majorSelect.value) majorSelect.value = user.major;
 }
 
+function announceSessionChange() {
+  try { localStorage.setItem("km-session-changed", String(Date.now()) + ":" + Math.random()); } catch (_) {}
+}
+window.addEventListener("storage", event => {
+  if (event.key === "km-session-changed" && apiMode) {
+    clearAccountState();
+    location.reload();
+  }
+});
 function signIn(message) {
+  announceSessionChange();
   resetChat();
   authModal.close();
   loginForm.reset();
@@ -1898,7 +1969,7 @@ registerForm.addEventListener("submit", async (event) => {
     fieldError("reg-email", isValidEmail(email) ? "" : "Düzgün e-poçt ünvanı yaz."),
     fieldError("reg-pass", pass.length >= minPass ? "" : `Şifrə ən azı ${minPass} simvol olmalıdır.`),
     fieldError("reg-pass2", pass2 && pass2 === pass ? "" : "Şifrələr eyni deyil."),
-    fieldError("reg-major", major ? "" : "İxtisasını seç."),
+    fieldError("reg-major", apiFields.some(f => f.id === major) ? "" : "İxtisasını seç."),
     fieldError("reg-consent", consent ? "" : "Davam etmək üçün razılığını təsdiqlə."),
   ];
 
@@ -2032,6 +2103,7 @@ async function logout() {
       return;
     }
     clearAccountState();
+    announceSessionChange();
   }
   setMenu(false);
   renderUser();
@@ -2367,6 +2439,21 @@ updateView();
 
 // ===== Premium önizləməsi =====
 const paymentPreview = document.querySelector("#pay-modal");
+function setBillingPeriod(period) {
+  const annual = period === "year";
+  document.querySelector("#premium-amount").textContent = annual ? "190" : "19";
+  document.querySelector("#premium-period").textContent = annual ? "/il" : "/ay";
+  document.querySelector("#premium-saving").hidden = !annual;
+  document.querySelector("#pay-amount").textContent = annual ? "190" : "19";
+  document.querySelector("#pay-period").textContent = annual ? "/il" : "/ay";
+  document.querySelector("#pay-saving").hidden = !annual;
+  document.querySelectorAll("[data-billing]").forEach(button => {
+    button.setAttribute("aria-pressed", String(button.dataset.billing === period));
+  });
+}
+document.querySelectorAll("[data-billing]").forEach(button => {
+  button.addEventListener("click", () => setBillingPeriod(button.dataset.billing));
+});
 document.querySelector('[data-plan="premium"]').addEventListener("click", () => paymentPreview.showModal());
 ["#pay-close", "#pay-done"].forEach((selector) => {
   document.querySelector(selector).addEventListener("click", () => paymentPreview.close());
@@ -2424,6 +2511,26 @@ function findAnswer(question) {
 }
 
 // AI cavabı: "- " və "1." ilə başlayan sətirlər siyahı olur (HTML kimi oxunmur)
+function appendMessageText(element, text) {
+  const pattern = /https:\/\/[^\s<>]+/g;
+  let start = 0;
+  for (const match of text.matchAll(pattern)) {
+    const span = document.createElement("span");
+    span.textContent = text.slice(start, match.index);
+    element.appendChild(span);
+    const link = document.createElement("a");
+    link.href = match[0];
+    link.textContent = match[0];
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    element.appendChild(link);
+    start = match.index + match[0].length;
+  }
+  const tail = document.createElement("span");
+  tail.textContent = text.slice(start);
+  element.appendChild(tail);
+}
+
 function appendRichText(container, text) {
   let list = null;
   text.split(/\n+/).map((line) => line.trim()).filter(Boolean).forEach((line) => {
@@ -2436,12 +2543,12 @@ function appendRichText(container, text) {
         container.appendChild(list);
       }
       const li = document.createElement("li");
-      li.textContent = item[1];
+      appendMessageText(li, item[1]);
       list.appendChild(li);
     } else {
       list = null;
       const p = document.createElement("p");
-      p.textContent = clean;
+      appendMessageText(p, clean);
       container.appendChild(p);
     }
   });
@@ -2567,15 +2674,15 @@ async function sendQuestion(text) {
   const version = chatVersion;
   chatBusy = true;
   chatSend.disabled = true;
+  chatInput.value = "";
   await restoreMentorHistory();
   if (version !== chatVersion) return;
-  chatInput.value = "";
   addMessage("user", question);
   const status = showTyping();
   try {
     const reply = await sendJson("/api/mentor", {
       question,
-      evaluation_id: currentAnalysis ? Number(currentAnalysis.id) : null,
+      evaluation_id: currentAnalysis?.api ? Number(currentAnalysis.id) : null,
     }, "POST", 180000);
     if (version !== chatVersion) return;
     status.remove();
@@ -2584,7 +2691,7 @@ async function sendQuestion(text) {
     if (version !== chatVersion) return;
     status.remove();
     addMessage("bot", error.message);
-    if (!chatInput.value) chatInput.value = question;
+    if (error.status !== 403 && !chatInput.value) chatInput.value = question;
   } finally {
     if (version === chatVersion) {
       chatBusy = false;
@@ -2631,6 +2738,14 @@ document.querySelector("#chat-close").addEventListener("click", () => {
   chatFab.focus();
 });
 
+document.querySelector("#chat-history").addEventListener("click", async () => {
+  if (!apiUser) {
+    addMessage("bot", "Söhbət tarixçəsini görmək üçün hesabına daxil ol.");
+    return;
+  }
+  await restoreMentorHistory();
+  chatLog.scrollTop = 0;
+});
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sendQuestion(chatInput.value);
@@ -2747,16 +2862,33 @@ document.querySelector("#to-top").addEventListener("click", () => {
   document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
   document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
 
-  // Hədəf sahələr (backend-in real analiz edə bildiyi)
-  try {
-    apiFields = await api("/api/match/fields");
-    [majorSelect, regMajor, profileMajor].forEach(fillApiFieldSelect);
-    document.querySelector('label[for="cv-major"]').textContent = "İxtisas";
-    document.querySelector('label[for="reg-major"]').textContent = "İxtisas";
-    document.querySelector('label[for="profile-major"]').textContent = "İxtisas";
-  } catch (error) {
-    showToast(error.message, "error");
+  // Never submit demo specialty labels as server IDs after a failed fetch.
+  const fieldSelects = [majorSelect, regMajor, profileMajor];
+  const retries = document.querySelectorAll("[data-retry-fields]");
+  let loadingFields = false;
+  async function loadFields() {
+    if (loadingFields) return;
+    loadingFields = true;
+    fieldSelects.forEach(select => { select.disabled = true; });
+    retries.forEach(button => { button.hidden = true; });
+    try {
+      const fields = await api("/api/match/fields");
+      if (!Array.isArray(fields) || !fields.length) throw new Error("İxtisas siyahısı boşdur.");
+      apiFields = fields;
+      fieldSelects.forEach(fillApiFieldSelect);
+      fieldSelects.forEach(select => { select.disabled = false; });
+    } catch (error) {
+      fieldSelects.forEach(select => {
+        select.innerHTML = '<option value="">İxtisaslar yüklənmədi</option>';
+      });
+      retries.forEach(button => { button.hidden = false; });
+      showToast(error.message, "error");
+    } finally {
+      loadingFields = false;
+    }
   }
+  retries.forEach(button => button.addEventListener("click", loadFields));
+  await loadFields();
 
   // Artıq daxil olubsa (sessiya cookie-si), istifadəçini və tarixçəni yüklə
   try {

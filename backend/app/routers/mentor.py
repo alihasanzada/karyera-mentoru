@@ -10,6 +10,9 @@ from app.routers.profile import load_profile
 from app.routers.roadmap import load_evaluation, load_saved_roadmap
 from app.services.ai_analyzer import define_task, encode_context, generate_structured
 from app.services.matcher import ROLES
+from app.services.mentor_moderation import moderate
+from urllib.parse import urlencode
+import re
 
 router = APIRouter(prefix="/api/mentor", tags=["Mentor"])
 MENTOR = define_task("mentor", "mentor.txt", MentorReply)
@@ -30,6 +33,7 @@ def mentor_history(response: Response, user: User = Depends(current_user), db: S
 @router.post("", response_model=MentorReply)
 async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
     user_id = user.id
+    moderate(db, user_id, payload.question)
     profile = load_profile(db, user_id)
     client_id = f"user-{user_id}"
     evaluation_id = payload.evaluation_id
@@ -88,6 +92,13 @@ async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user),
         "question": payload.question,
     })
     reply = await generate_structured(MENTOR, contents)
+    # Search links are generated from the query, not invented citations or results.
+    if re.search(r"\b(axtar\w*|tap\w*|link\w*|mənbə\w*|resurs\w*|video\w*|search|find|source|youtube|найди|ссылка)\b", payload.question, re.I):
+        query = payload.question[:300]
+        links = "\n\nAxtarış linkləri (nəticələri özün yoxla):\n" + \
+            "Google: https://www.google.com/search?" + urlencode({"q": query}) + "\n" + \
+            "YouTube: https://www.youtube.com/results?" + urlencode({"search_query": query})
+        reply = MentorReply(answer=reply.answer[:6000-len(links)] + links)
     db.add(MentorMessage(user_id=user_id, question=payload.question, answer=reply.answer))
     db.commit()
     return reply

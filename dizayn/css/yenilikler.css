@@ -381,3 +381,54 @@ html[lang="ru"] {
 @media (max-width: 760px) {
   .km-card-body { grid-template-columns: 1fr; }
 }
+
+/* Keep independent button outlines inside their boxes, including compact phone layouts. */
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn) {
+  outline: 1px solid color-mix(in srgb, var(--primary-light) 40%, transparent);
+  outline-offset: -1px;
+}
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):is(:hover, :focus-visible, :active, .km-pressed) {
+  outline-offset: -2px;
+  box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--primary) 25%, transparent);
+}
+:is(.btn, .tab, .link-btn, .nav-links a, .footer-links a, .chat-chips button, .km-share-btn, .km-dl-btn):focus-visible {
+  outline: 2px solid var(--primary-light);
+}
+.billing-switch { width: fit-content; max-width: 100%; margin: 0 auto 24px; gap: 8px; }
+.billing-switch button[aria-pressed="true"] { background: var(--primary); color: white; }
+.chat-history-tools { padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chat-history-tools p { font-size: .72rem; color: var(--muted); margin: 0; flex: 1 1 150px; }
+.msg-bot a { overflow-wrap: anywhere; text-decoration: underline; }
+@media (max-width: 760px) {
+  .km-copy { flex-wrap: wrap; gap: 8px; }
+  .km-copy > * { min-width: 0; }
+  .km-copy .input { flex: 1 1 100%; }
+  .chat-form { gap: 8px; }
+  .chat-form .input { min-width: 0; }
+  .segmented, .km-choice, .km-share-grid { gap: 6px; }
+}
+.plan-resource-box{margin-top:18px;padding:16px;border:1px solid var(--border);border-radius:12px;min-width:0}
+.resource-links{padding-inline-start:22px;display:grid;gap:9px}
+.resource-links a,.plan-resource-box a,.job a{overflow-wrap:anywhere;text-decoration:underline}
+
+/* Small/mobile screens: let content shrink and wrap rather than enlarging the page. */
+@media (max-width: 767px) {
+  .container, .section, .card, .pricing, .price-card, .hero-inner, .hero-visual,
+  .hero-copy, .why-cards, .steps, .partner, .footer-inner, .footer-grid,
+  .plan-top, .plan-resource-box, .cv-form, .field, .chat-history-tools {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :is(.btn, .tab, .link-btn, .km-share-btn, .km-dl-btn, .segment, .price-badge) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+  :is(.card, .section, .footer-links, .hero-inner, .chat-panel) {
+    overflow-wrap: anywhere;
+  }
+  .pricing, .steps, .why-cards, .footer-grid { grid-template-columns: minmax(0,1fr); }
+  .chat-history-tools { flex: 0 0 auto; }
+}

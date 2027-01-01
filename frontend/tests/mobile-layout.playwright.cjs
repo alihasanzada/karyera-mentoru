@@ -15,8 +15,13 @@ async function fit(page, selector) {
   const result = await page.locator(selector).evaluate((element) => {
     const box = element.getBoundingClientRect();
     const width = document.documentElement.clientWidth;
+    const offenders = document.documentElement.scrollWidth > width + 1
+      ? Array.from(document.querySelectorAll("body *")).map(el => {
+        const rect = el.getBoundingClientRect();
+        return {tag:el.tagName,id:el.id,cls:String(el.className).slice(0,100),left:Math.round(rect.left),right:Math.round(rect.right),text:(el.textContent||"").trim().slice(0,70)};
+      }).filter(e => e.right > width + 1 && e.left < width).slice(0,18) : [];
     return { left: box.left, right: box.right, width,
-      scrollWidth: document.documentElement.scrollWidth };
+      scrollWidth: document.documentElement.scrollWidth, offenders };
   });
   assert.ok(result.scrollWidth <= result.width + 1, JSON.stringify(result));
   assert.ok(result.left >= -1 && result.right <= result.width + 1, JSON.stringify(result));
@@ -40,6 +45,17 @@ async function run(width, height) {
       return url.origin === base.origin || url.protocol === "data:"
         ? route.continue() : route.abort();
     });
+    if (process.env.KM_MOCK_API === "1") {
+      await page.route("**/api/**", route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === "/api/match/fields") return route.fulfill({json: [
+          {id:"frontend",name:"Frontend",group:"IT"},
+          {id:"finance",name:"Maliyyə",group:"Business"},
+          {id:"cybersecurity",name:"Kibertəhlükəsizlik",group:"IT"}
+        ]});
+        return route.fulfill({status:401,json:{detail:"Hesabına daxil ol."}});
+      });
+    }
     await page.goto(new URL("/dizayn/", base).href);
     await page.waitForFunction(() => document.querySelector("#cv-major").options.length > 2);
     const activate = (selector) => mobile ? page.locator(selector).tap() : page.locator(selector).click();
@@ -51,6 +67,12 @@ async function run(width, height) {
       await fit(page, ".header-tools");
       await fit(page, ".site-header .logo");
     }
+    await page.locator('[data-billing="year"]').scrollIntoViewIfNeeded();
+    await activate('[data-billing="year"]');
+    assert.equal(await page.locator("#premium-amount").textContent(),"190");
+    await fit(page, ".billing-switch");
+    await activate('[data-billing="month"]');
+    assert.equal(await page.locator("#premium-amount").textContent(),"19");
     const previousTheme = await page.locator("html").getAttribute("data-theme");
     await activate(".theme-toggle");
     assert.notEqual(await page.locator("html").getAttribute("data-theme"), previousTheme);

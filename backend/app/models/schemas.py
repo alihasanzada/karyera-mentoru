@@ -74,6 +74,13 @@ class MatchResponse(BaseModel):
     action_plan: list[ActionStep]
 
 
+class PlanProgress(BaseModel):
+    days: int
+    total: int
+    done: int
+    percent: int
+
+
 class HistoryItem(BaseModel):
     id: int
     kind: Literal["match", "cv", "evaluation"]
@@ -81,6 +88,7 @@ class HistoryItem(BaseModel):
     filename: str
     score: int | None = None
     created_at: str
+    plan_progress: PlanProgress | None = None
 
 
 class HistoryDetail(HistoryItem):
@@ -253,7 +261,7 @@ MentorQuestion = Annotated[str, StringConstraints(strip_whitespace=True, min_len
 
 class MentorTurn(BaseModel):
     question: MentorQuestion
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 
 
 class MentorRequest(BaseModel):
@@ -264,7 +272,7 @@ class MentorRequest(BaseModel):
 
 
 class MentorReply(BaseModel):
-    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2400)]
+    answer: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=6000)]
 
 
 # --- Applications tracker ---

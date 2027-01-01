@@ -26,6 +26,13 @@ class AnalysisRecord(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=_utcnow)
 
 
+class ScoreShare(Base):
+    __tablename__ = "score_shares"
+    token_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("analyses.id", ondelete="CASCADE"), index=True, unique=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime, index=True)
+
+
 class RoadmapRecord(Base):
     __tablename__ = "roadmaps"
 
@@ -75,6 +82,12 @@ class UserProfile(Base):
 
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     profile_json: Mapped[str] = mapped_column(Text)
+
+
+class MentorBlock(Base):
+    __tablename__ = "mentor_blocks"
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
+    blocked_until: Mapped[datetime] = mapped_column(DateTime)
 
 
 class MentorMessage(Base):

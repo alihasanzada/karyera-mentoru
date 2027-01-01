@@ -36,7 +36,7 @@
 
   <!-- Stillər -->
   <link rel="stylesheet" href="css/style.css">
-  <link rel="stylesheet" href="css/yenilikler.css">
+  <link rel="stylesheet" href="css/yenilikler.css?v=2027-2">
 
   <!-- JavaScript söndürülübsə, animasiyalı elementlər dərhal görünsün -->
   <noscript>
@@ -53,7 +53,7 @@
   <!-- ===== 1. Elan zolağı ===== -->
   <div class="announcement" id="elan">
     <p class="announcement-text">
-      Beta prototip: hazırda bütün imkanlar pulsuzdur, ödəniş və vakansiyalar hələ demo səviyyəsindədir. <a href="#cv-yoxla">CV-ni yoxla</a>
+      Beta prototip: hazırda bütün imkanlar pulsuzdur, ödəniş hələ demo səviyyəsindədir; vakansiyalar üçün real portallara keçid verilir. <a href="#cv-yoxla">CV-ni yoxla</a>
     </p>
     <button type="button" class="announcement-close" aria-label="Elanı bağla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </div>
@@ -192,6 +192,7 @@
               <div class="field">
                 <label class="field-label" for="profile-major">İxtisas</label>
                 <select id="profile-major" class="select" aria-describedby="profile-major-error"></select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
                 <p class="field-error" id="profile-major-error" role="alert"></p>
               </div>
               <div class="field">
@@ -307,7 +308,7 @@
           <p class="stat-text">günə qədər gündəlik plan</p>
         </div>
         <div class="stat-item">
-          <p class="stat-num"><span data-count="15">15</span><small>AZN</small></p>
+          <p class="stat-num"><span data-count="19">19</span><small>AZN</small></p>
           <p class="stat-text">planlaşdırılan aylıq Premium qiyməti</p>
         </div>
       </div>
@@ -317,7 +318,7 @@
       <div class="container">
         <div class="section-head">
           <h2 id="steps-title">Necə işləyir</h2>
-          <p class="section-sub">CV-ni yükləyəndən nümunə vakansiya uyğunluğuna qədər beş addım. Hər addım əvvəlkinin nəticəsinə əsaslanır.</p>
+          <p class="section-sub">CV-ni yükləyəndən iş axtarış platformalarına qədər beş addım. Hər addım əvvəlkinin nəticəsinə əsaslanır.</p>
         </div>
 
         <ol class="steps" data-animate>
@@ -347,8 +348,8 @@
           </li>
           <li class="card step reveal">
             <span class="step-num" aria-hidden="true">05</span>
-            <h3>Vakansiya uyğunluğu (demo)</h3>
-            <p>Nümunə vakansiyalarla təxmini uyğunluq faizini gör. Canlı vakansiya mənbəyi hələ yoxdur.</p>
+            <h3>Vakansiya axtarışı</h3>
+            <p>Azərbaycandakı iş portallarından ixtisasına uyğun elanlar axtar.</p>
             <span class="step-tag">Demo</span>
           </li>
         </ol>
@@ -395,6 +396,7 @@
               <option value="">İxtisasını seç</option>
               <!-- Qalan ixtisaslar js/script.js-dəki SPECIALTY_GROUPS siyahısından avtomatik əlavə olunur -->
             </select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
             <p class="field-error" id="cv-major-error" role="alert"></p>
           </div>
 
@@ -460,10 +462,11 @@
                 </div>
                 <div class="km-copy">
                   <label class="visually-hidden" for="km-link">Paylaşma linki</label>
-                  <input type="text" class="input" id="km-link" readonly>
-                  <button type="button" class="btn btn-ghost" id="km-copy">Linki kopyala</button>
+                  <input type="text" class="input" id="km-link" placeholder="Link hələ yaradılmayıb" readonly>
+                  <button type="button" class="btn btn-ghost" id="km-copy">Linki yarat və kopyala</button>
+                  <button type="button" class="btn btn-ghost" id="km-revoke">Linki ləğv et</button>
                 </div>
-                <p class="km-note">Kartda faylın adı və şəxsi məlumatların göstərilmir, yalnız bal və ixtisas. Instagram və TikTok vebdən birbaşa paylaşmağa icazə vermir: kart endirilir və mətn kopyalanır, sonra tətbiqdə yükləyirsən.</p>
+                <p class="km-note">Kartda fayl adı göstərilmir. Paylaşım linki yalnız CV balını göstərir, 30 gün etibarlıdır və istənilən vaxt ləğv edilə bilər. Instagram və TikTok vebdən birbaşa paylaşmağa icazə vermir: kart endirilir və mətn kopyalanır, sonra tətbiqdə yükləyirsən.</p>
               </div>
             </div>
           </div>
@@ -558,8 +561,9 @@
 
           <!-- Tab 4: Vakansiya və tarixçə -->
           <div class="tab-panel" role="tabpanel" id="panel-jobs" aria-labelledby="tab-jobs" hidden>
-            <h4 class="panel-subtitle">Nümunə vakansiyalar</h4>
-            <p class="panel-note">Bunlar real elan deyil: şirkətlər və vəzifələr şablondan yaradılır, canlı vakansiya mənbəyi hələ yoxdur. Faiz CV nəticən və bacarıqlarına görə hesablanan təxmini göstəricidir.</p>
+            <h4 class="panel-subtitle">Azərbaycanda vakansiya platformaları</h4>
+            <p class="panel-note">Real iş axtarış platformalarına keçidlər. Saytlarda aktual elanları, iş şərtlərini və müraciət qaydalarını yoxla. Burada canlı elanlar və uyğunluq faizi hesablanmır.</p>
+            <p class="panel-note" id="jobs-role"></p>
             <ul class="jobs" id="jobs-list"></ul>
 
             <h4 class="panel-subtitle">Analiz tarixçəsi</h4>
@@ -592,9 +596,13 @@
 
         <p class="demo-warning pricing-note" role="note">
           <strong>Hazırkı vəziyyət</strong>
-          Ayda analiz limiti tətbiq edilmir və Premium heç bir bölməni kilidləmir. Premium düyməsi yalnız planın önizləməsini göstərir. Vakansiyalar nümunədir.
+          Ayda analiz limiti tətbiq edilmir və Premium heç bir bölməni kilidləmir. Premium düyməsi yalnız planın önizləməsini göstərir. Vakansiya portallarına yönləndirmə mövcuddur.
         </p>
 
+        <div class="billing-switch segmented" role="group" aria-label="Abunəlik müddəti">
+          <button type="button" class="btn btn-ghost" data-billing="month" aria-pressed="true">Aylıq</button>
+          <button type="button" class="btn btn-ghost" data-billing="year" aria-pressed="false">İllik</button>
+        </div>
         <div class="pricing">
           <!-- Pulsuz -->
           <article class="card price-card reveal">
@@ -616,7 +624,7 @@
             <span class="price-badge">Planlaşdırılır</span>
             <h3 class="price-name">Premium Tələbə</h3>
             <p class="price-desc">Planlaşdırılan plan. Hazırda yalnız önizləmə mövcuddur.</p>
-            <p class="price-amount"><span>15</span> AZN<small>/ay</small></p>
+            <p class="price-amount"><span id="premium-amount">19</span> AZN<small id="premium-period">/ay</small></p><p class="price-pilot" id="premium-saving" hidden>İlk il: 2 ay pulsuz · 38 AZN qənaət</p>
             <ul class="price-features">
               <li>Hazırda pulsuz planda olan bütün imkanlar</li>
               <li>Planlaşdırılır: canlı vakansiya uyğunluğu</li>
@@ -703,7 +711,7 @@
             </h3>
             <div class="faq-a" id="faq-a4" role="region" aria-labelledby="faq-q4">
               <div class="faq-a-inner">
-                <p>Hazırda funksional fərq yoxdur: bütün beta imkanları pulsuzdur. Premium planı hələ satışda deyil və önizləmə heç bir bölməni açmır. Vakansiyalar nümunədir. AI Mentor üçün hesabına daxil ol. Cavablar Gemini xidməti əlçatan olduqda hazırlanır.</p>
+                <p>Hazırda funksional fərq yoxdur: bütün beta imkanları pulsuzdur. Premium planı hələ satışda deyil və önizləmə heç bir bölməni açmır. Vakansiya portallarına yönləndirmə mövcuddur. AI Mentor üçün hesabına daxil ol. Cavablar Gemini xidməti əlçatan olduqda hazırlanır.</p>
               </div>
             </div>
           </div>
@@ -936,6 +944,7 @@
         <div class="field">
           <label class="field-label" for="reg-major">İxtisas</label>
           <select id="reg-major" class="select" aria-describedby="reg-major-error"></select>
+              <button type="button" class="btn btn-ghost" data-retry-fields hidden>İxtisasları yenidən yüklə</button>
           <p class="field-error" id="reg-major-error" role="alert"></p>
         </div>
         <div class="field">
@@ -1005,8 +1014,9 @@
     </div>
     <div class="pay-summary">
       <div><p class="pay-plan">Premium Tələbə</p><p class="pay-plan-note">Planlaşdırılan abunəlik</p></div>
-      <p class="pay-price"><strong>15</strong> AZN<small>/ay</small></p>
+      <p class="pay-price"><strong id="pay-amount">19</strong> AZN<small id="pay-period">/ay</small></p>
     </div>
+    <p id="pay-saving" class="price-pilot" hidden>İlk il: 2 ay pulsuz · 38 AZN qənaət</p>
     <p class="demo-warning" id="pay-note">Bu önizləmədə kart məlumatı daxil edilmir, abunəlik aktivləşmir və ödəniş alınmır.</p>
     <button type="button" class="btn btn-primary btn-block" id="pay-done">Bağla</button>
   </dialog>
@@ -1030,6 +1040,7 @@
       <button type="button" class="modal-close chat-close" id="chat-close" aria-label="Çatı bağla"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
 
+    <div class="chat-history-tools"><button type="button" class="btn btn-ghost" id="chat-history">Söhbət tarixçəsi</button><p>Hörmətli ünsiyyət: təhqir və söyüş 24 saatlıq AI Mentor blokuna səbəb ola bilər.</p></div>
     <div class="chat-log" id="chat-log" role="log" aria-live="polite" aria-label="Mesajlar"></div>
 
     <!-- Tez sual düymələri js/chat-data.js faylından yaradılır -->
@@ -1049,10 +1060,10 @@
   <script src="js/specialty-search.js"></script>
   <script src="js/email-otp.js"></script>
   <script src="js/chat-data.js"></script>
-  <script src="js/script.js?v=cv-consent-1"></script>
+  <script src="js/script.js?v=roadmap-2027-1"></script>
   <script src="js/applications.js"></script>
-  <script src="js/yenilikler.js"></script>
-  <script src="js/i18n-data.js"></script>
+  <script src="js/yenilikler.js?v=cv-share-2027-1"></script>
+  <script src="js/i18n-data.js?v=2027-1"></script>
   <script src="js/i18n.js"></script>
 </body>
 </html>

@@ -7,7 +7,7 @@ from app.models.schemas import EvaluationResponse
 from app.routers.cv import CV_CONSENT_VERSION, read_pdf, require_cv_consent
 from app.services.eval_cache import cache_key, for_upload, get_cached, put_cached
 from app.services.evaluator import evaluate_cv
-from app.services.history import save_record
+from app.services.history import save_record, lock_history_owner
 
 router = APIRouter(prefix="/api/evaluate", tags=["Evaluate"])
 
@@ -46,6 +46,7 @@ async def evaluate_endpoint(
         result = await evaluate_cv(text, field_id, filename, pages)
         # The shared work can outlive its initiating request and its DB session.
         with Session(bind=bind) as writer:
+            lock_history_owner(writer, client_id)
             put_cached(writer, key, result)
             return _save_evaluation(writer, client_id, result, key)
 

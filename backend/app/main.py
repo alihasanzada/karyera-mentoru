@@ -11,7 +11,7 @@ from app.db.database import Base, engine
 from app.db.privacy_migration import backfill_analysis_privacy
 from app.db.profile_migration import backfill_design_profiles
 from app.models.schemas import EvaluationResponse, RoadmapResponse
-from app.routers import applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap
+from app.routers import applications, auth, chat, cv, evaluate, history, match, mentor, profile, roadmap, share
 from app.services.ai_analyzer import AIAnalysisError
 from app.services.inflight import InFlight
 from app.services.request_limits import BetaRequestLimits
@@ -64,6 +64,8 @@ async def apply_http_policies(request, call_next):
     if request.url.path in {"/dizayn/", "/dizayn/index.html"}:
         # Revalidate the entry point so it discovers the current API client after a deploy.
         response.headers["Cache-Control"] = "no-cache"
+    if request.url.path.startswith("/api/") and request.url.path not in {"/api/match/fields"}:
+        response.headers["Cache-Control"] = "no-store"
     return response
 
 
@@ -73,6 +75,7 @@ app.include_router(match.router)
 app.include_router(history.router)
 app.include_router(evaluate.router)
 app.include_router(roadmap.router)
+app.include_router(share.router)
 app.include_router(applications.router)
 app.include_router(profile.router)
 app.include_router(mentor.router)

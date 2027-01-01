@@ -519,3 +519,21 @@ def test_delete_evaluation_invalidates_only_own_cache(api, pdf_bytes, evaluation
         assert db.get(EvaluationCache, second_key) is not None
     assert client.post("/api/evaluate", cookies=first, **payload).status_code == 200
     assert generate.await_count == 3
+
+
+def test_history_returns_progress_for_each_saved_plan(api, evaluation):
+    client, factory = api
+    owner = signup(client, "plan-history@example.com")
+    with factory() as db:
+        ids = [history.save_record(db, "user-1", "evaluation", f"{i}.pdf", evaluation)
+               for i in range(2)]
+        for record_id in ids:
+            plan = RoadmapRecord(client_id="user-1", evaluation_id=record_id,
+                                 llm_json=json.dumps(plan_payload("day", (1, 8, 15))))
+            db.add(plan)
+            db.flush()
+            db.add(RoadmapCompletion(roadmap_id=plan.id, task_id="foundation-0"))
+        db.commit()
+    rows = client.get("/api/history?kind=evaluation", cookies=owner).json()
+    assert {row["id"] for row in rows} == set(ids)
+    assert all(row["plan_progress"] == {"days":21,"total":3,"done":1,"percent":33} for row in rows)
