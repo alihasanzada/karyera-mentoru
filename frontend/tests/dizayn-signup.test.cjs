@@ -537,3 +537,39 @@ test("cabinet shows saved historical progress without loading every full plan", 
  const value = vm.runInContext("planStats({id:'old',api:true,planProgress:{days:21,total:4,done:3,percent:75}}).percent", app.context);
  assert.equal(value,75);
 });
+
+
+test("mentor rejects only the abusive message and accepts the next normal message", async () => {
+  const sent = [];
+  const baseline = backend({}, []);
+  const app = await setup(async (url, options) => {
+    if (url === "/api/mentor/history") return {ok: true, json: async () => []};
+    if (url === "/api/mentor") {
+      const question = JSON.parse(options.body).question;
+      sent.push(question);
+      if (question === "axmaq") return {ok:false,status:403,json:async()=>({detail:"Bu mesajı cavablandıra bilmirəm."})};
+      return {ok:true,json:async()=>({answer:"Salam!"})};
+    }
+    return baseline(url, options);
+  });
+  vm.runInContext("apiUser={id:1,email:'qa@example.test'}", app.context);
+  await vm.runInContext("sendQuestion('axmaq')", app.context);
+  assert.equal(vm.runInContext("chatBusy || chatSend.disabled", app.context), false);
+  assert.equal(app.node("chat-input").value, "");
+  assert.equal(vm.runInContext("apiUser.id", app.context), 1);
+  await vm.runInContext("sendQuestion('Salam')", app.context);
+  assert.deepEqual(sent, ["axmaq", "Salam"]);
+  assert.equal(vm.runInContext("chatBusy || chatSend.disabled", app.context), false);
+});
+
+test("demo mentor rejects profanity without preventing the next question", async () => {
+  const app = await setup(backend({}, []));
+  assert.equal(vm.runInContext("demoContainsAbuse('AXMAQ!')", app.context), true);
+  assert.equal(vm.runInContext("demoContainsAbuse('I got a new job and a profile pic.')", app.context), false);
+  vm.runInContext("globalThis.demoMessages=[]; addMessage=(role, content)=>demoMessages.push({role,content})", app.context);
+  await vm.runInContext("sendQuestion('axmaq')", app.context);
+  assert.match(vm.runInContext("demoMessages.at(-1).content", app.context), /təhqir və söyüş olmadan/);
+  await vm.runInContext("sendQuestion('Salam')", app.context);
+  assert.equal(vm.runInContext("demoMessages.at(-1).role", app.context), "bot");
+  assert.equal(vm.runInContext("typeof demoMessages.at(-1).content", app.context), "object");
+});

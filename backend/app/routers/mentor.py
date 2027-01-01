@@ -33,7 +33,7 @@ def mentor_history(response: Response, user: User = Depends(current_user), db: S
 @router.post("", response_model=MentorReply)
 async def ask_mentor(payload: MentorRequest, user: User = Depends(current_user), db: Session = Depends(get_db)):
     user_id = user.id
-    moderate(db, user_id, payload.question)
+    moderate(payload.question)
     profile = load_profile(db, user_id)
     client_id = f"user-{user_id}"
     evaluation_id = payload.evaluation_id

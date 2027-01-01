@@ -2476,6 +2476,24 @@ const CHAT_TOPICS = Array.isArray(CHAT_DATA.topics) ? CHAT_DATA.topics : [];
 const CHAT_GREETING = CHAT_DATA.greeting || "Salam{ad}! Sualını yaz.";
 const CHAT_FALLBACK = CHAT_DATA.fallback || { text: "Bu suala hələ hazır cavabım yoxdur." };
 const CHAT_TEXT_MAX = 1000;
+const CHAT_REJECTION_MESSAGE = "Bu mesajı cavablandıra bilmirəm. Zəhmət olmasa, təhqir və söyüş olmadan yenidən yaz.";
+// Demo mode does not call the API. Mirror the server's whole-word filter locally.
+const CHAT_ABUSE_WORDS = new Set(`axmaq axmaqsan gic gicsən gijdıllaq gijdillaq səfeh səfehsən
+qəhbə qehbe sikdir siktir sikim amcıq amciq götvern daşşaq dassaq
+orospu salak aptal gerizekalı amk
+fuck fucking fucker shit bullshit bitch asshole motherfucker dickhead idiot moron
+сука блядь блять хуй пизда мудак ебать дебил идиот`.trim().split(/\s+/).map(normalizeChatWord));
+function normalizeChatWord(text) {
+  const replacements = { "ı": "i", "ə": "e", "ö": "o", "ü": "u", "ş": "s", "ç": "c", "ğ": "g" };
+  return text.normalize("NFKC").toLowerCase().replace(/\p{Cf}/gu, "").replace(/[ıəöüşçğ]/g, char => replacements[char]);
+}
+function demoContainsAbuse(text) {
+  const raw = text.normalize("NFKC").toLowerCase();
+  const words = value => value.match(/[\p{L}\p{N}]+/gu) || [];
+  return words(raw).some(word => word === "göt" || word === "piç") ||
+    words(normalizeChatWord(raw)).some(word => CHAT_ABUSE_WORDS.has(word));
+}
+
 
 const chatSub = document.querySelector("#chat-sub");
 const chatChips = document.querySelector("#chat-chips");
@@ -2668,7 +2686,8 @@ async function sendQuestion(text) {
   if (!chatUsesAI()) {
     chatInput.value = "";
     addMessage("user", question);
-    addMessage("bot", { ...findAnswer(question), note: "Nümunə cavab · hazır məsləhət" });
+    if (demoContainsAbuse(question)) addMessage("bot", CHAT_REJECTION_MESSAGE);
+    else addMessage("bot", { ...findAnswer(question), note: "Nümunə cavab · hazır məsləhət" });
     return;
   }
   const version = chatVersion;
