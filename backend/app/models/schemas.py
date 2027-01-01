@@ -74,6 +74,13 @@ class MatchResponse(BaseModel):
     action_plan: list[ActionStep]
 
 
+class PlanProgress(BaseModel):
+    days: int
+    total: int
+    done: int
+    percent: int
+
+
 class HistoryItem(BaseModel):
     id: int
     kind: Literal["match", "cv", "evaluation"]
@@ -81,6 +88,7 @@ class HistoryItem(BaseModel):
     filename: str
     score: int | None = None
     created_at: str
+    plan_progress: PlanProgress | None = None
 
 
 class HistoryDetail(HistoryItem):

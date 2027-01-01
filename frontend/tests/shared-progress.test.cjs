@@ -55,6 +55,7 @@ test("both roadmap pages read and update the same server-backed task state", asy
     currentAnalysis: { id: "42", api: true },
     apiRoadmaps: new Map([["42", saved]]),
     roadmapReads: new Map(),
+    roadmapWrites: new Set(),
     sendJson: async (url, body, method) => save(url, method, body),
     renderApiPlan() {},
   });

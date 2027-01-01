@@ -407,3 +407,6 @@ html[lang="ru"] {
   .chat-form .input { min-width: 0; }
   .segmented, .km-choice, .km-share-grid { gap: 6px; }
 }
+.plan-resource-box{margin-top:18px;padding:16px;border:1px solid var(--border);border-radius:12px;min-width:0}
+.resource-links{padding-inline-start:22px;display:grid;gap:9px}
+.resource-links a,.plan-resource-box a,.job a{overflow-wrap:anywhere;text-decoration:underline}

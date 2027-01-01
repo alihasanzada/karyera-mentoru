@@ -30,6 +30,12 @@ def delete_analysis_cache(db: Session, client_id: str, ids: list[int]) -> None:
     db.execute(delete(EvaluationCache).where(EvaluationCache.key.in_(keys)))
 
 
+def lock_history_owner(db: Session, client_id: str) -> None:
+    if db.get_bind().dialect.name == "postgresql":
+        user_id = int(client_id.removeprefix("user-"))
+        db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
+
+
 def save_record(
     db: Session,
     client_id: str,
@@ -41,10 +47,7 @@ def save_record(
     cache_key: str | None = None,
     consent_version: str | None = None,
 ) -> int:
-    if db.get_bind().dialect.name == "postgresql":
-        # Serialize each account's insert and history pruning on Postgres.
-        user_id = int(client_id.removeprefix("user-"))
-        db.execute(select(User.id).where(User.id == user_id).with_for_update()).scalar_one()
+    lock_history_owner(db, client_id)
     record = AnalysisRecord(
         client_id=client_id,
         kind=kind,

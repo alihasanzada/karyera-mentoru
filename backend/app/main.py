@@ -64,7 +64,7 @@ async def apply_http_policies(request, call_next):
     if request.url.path in {"/dizayn/", "/dizayn/index.html"}:
         # Revalidate the entry point so it discovers the current API client after a deploy.
         response.headers["Cache-Control"] = "no-cache"
-    if request.url.path.startswith("/api/score-share/"):
+    if request.url.path.startswith("/api/") and request.url.path not in {"/api/match/fields"}:
         response.headers["Cache-Control"] = "no-store"
     return response
 

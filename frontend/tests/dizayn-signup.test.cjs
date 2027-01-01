@@ -451,8 +451,8 @@ test("pricing card and FAQ match what the code really does", () => {
   assert.doesNotMatch(PAGE + SOURCE, /Ayda 1 CV analizi|Limitsiz CV analizi|İlk 30 tələbə|Ən Populyar|Premium-a keç|ilk pilot pulsuzdur/i);
   const faq = /Pulsuz və Premium arasında fərq nədir[\s\S]*?<\/p>/.exec(PAGE)[0];
   assert.match(faq, /funksional fərq yoxdur/);
-  assert.match(faq, /vakansiyalar nümunədir/i);
-  assert.match(section("panel-jobs"), /real elan deyil/);
+  assert.match(faq, /vakansiya portallarına yönləndirmə/i);
+  assert.match(section("panel-jobs"), /canlı elanlar və uyğunluq faizi hesablanmır/);
   assert.match(PAGE, /Hazır cavablar · Nümunə/);
 });
 
@@ -511,4 +511,29 @@ test("removing and replacing a CV requires renewed consent", async () => {
  app.node("cv-consent").checked = true;
  vm.runInContext("clearFile(); setFile({name:'second.pdf',type:'application/pdf',size:100})",app.context);
  assert.equal(app.node("cv-consent").checked,false);
+});
+
+test("roadmap ignores a second write until the first response settles", async () => {
+ const baseline = backend({}, []);
+ const requests = [];
+ const app = await setup(async (url, options) => {
+   if (url.includes("/tasks/")) return new Promise(resolve => requests.push(resolve));
+   return baseline(url, options);
+ });
+ vm.runInContext("apiUser={id:1,email:'qa@example.test'}; currentAnalysis={id:'123',api:true,planDays:7}; apiRoadmaps.set('123',{generated:true,roadmap:[],completed_task_ids:[]})",app.context);
+ const plan=app.node("plan-days"), box={matches:()=>true,checked:true,dataset:{task:"foundation-0"}};
+ plan.querySelectorAll=()=>[box];
+ const pending=plan.listeners.change[0]({target:box});
+ vm.runInContext("currentAnalysis.planDays=14; renderApiPlan(currentAnalysis)",app.context);
+ await plan.listeners.change[0]({target:{matches:()=>true,checked:true,dataset:{task:"practice-0"}}});
+ assert.equal(requests.length,1);
+ requests[0]({ok:true,json:async()=>({generated:true,roadmap:[],completed_task_ids:["foundation-0"]})});
+ await pending;
+ assert.equal(vm.runInContext("roadmapWrites.size",app.context),0);
+});
+
+test("cabinet shows saved historical progress without loading every full plan", async () => {
+ const app = await setup(backend({},[]));
+ const value = vm.runInContext("planStats({id:'old',api:true,planProgress:{days:21,total:4,done:3,percent:75}}).percent", app.context);
+ assert.equal(value,75);
 });
