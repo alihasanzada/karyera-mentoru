@@ -730,6 +730,17 @@ section[id] {
   background: var(--bg);
 }
 
+.cv-form, .cv-form .field {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.cv-form .btn, .result-head .btn {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .cv-form:hover {
   box-shadow: none;
 }
@@ -986,6 +997,82 @@ section[id] {
 .plan-cta p {
   margin: 0;
   color: var(--muted);
+}
+
+#plan-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+}
+
+#plan-actions .btn {
+  min-width: 0;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#plan-action-status:empty {
+  display: none;
+}
+
+#roadmap-workspace details {
+  margin-top: 12px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+
+#roadmap-workspace summary {
+  cursor: pointer;
+}
+
+#roadmap-workspace .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#roadmap-workspace :is(.input, .btn) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#roadmap-workspace .btn {
+  white-space: normal;
+}
+
+.roadmap-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.roadmap-tools .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+
+.roadmap-print-frame {
+  position: fixed;
+  width: 1px;
+  height: 1px;
+  border: 0;
+  inset: auto 0 0 auto;
+}
+
+#cv-preview-text {
+  max-height: 45vh;
+  padding: 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+}
+
+#cv-preview-warning {
+  white-space: pre-line;
 }
 
 .plan-task-meta {
@@ -2078,6 +2165,23 @@ section[id] {
   backdrop-filter: blur(3px);
 }
 
+#history-compare-modal {
+  max-width: 640px;
+}
+
+.history-comparison-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.history-comparison-table :is(th, td) {
+  padding: 8px 5px;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
 .modal[open] {
   animation: modal-in 0.25s ease;
 }
@@ -2482,6 +2586,18 @@ body:has(.modal[open]) {
   min-width: 600px;
 }
 
+.cabinet-history-controls {
+  margin-bottom: 1rem;
+}
+
+.cabinet-history-controls > label {
+  min-width: 0;
+}
+
+.cabinet-history-controls > .field-hint {
+  grid-column: 1 / -1;
+}
+
 .cabinet-table td:nth-child(4) {
   font-weight: 800;
 }
@@ -2727,6 +2843,68 @@ body:has(.modal[open]) {
   padding: 16px;
   overflow-y: auto;
   background: var(--bg);
+}
+
+.mentor-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#mentor-toolbar, #mentor-chat-status {
+  padding: 6px 12px;
+  overflow-wrap: anywhere;
+}
+
+.mentor-actions .chat-chip, #mentor-conversations .chat-chip {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#mentor-library details {
+  margin-top: 12px;
+}
+
+#mentor-library .auth-form, #mentor-report .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 10px;
+}
+
+.mentor-turn-actions summary {
+  cursor: pointer;
+  font-size: .85em;
+}
+
+.mentor-turn-actions [aria-pressed="true"], #mentor-conversations [aria-current="true"] {
+  border-color: var(--primary-light);
+}
+
+#account-identity details {
+  margin-block: 12px;
+}
+
+#account-identity .auth-form {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 10px;
+}
+
+.account-avatar-preview {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin-block: 8px;
+}
+
+.account-avatar-preview img, #user-avatar img {
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+#user-avatar img {
+  width: 100%;
+  height: 100%;
 }
 
 .msg {
@@ -4008,23 +4186,131 @@ html:not(.api-mode) :is(.beta-only, .beta-only.btn),
   margin-bottom: 1rem;
 }
 
-#applications-list {
+#applications-export {
+  max-width: 100%;
+  white-space: normal;
+}
+
+#applications-list,
+.applications-lane > ul,
+.account-sessions-list {
   display: grid;
   gap: .6rem;
   padding: 0;
   list-style: none;
 }
 
-#applications-list > li {
+#applications-list > li,
+.applications-lane li,
+.account-sessions-list > li {
   display: grid;
   gap: .4rem;
   padding: .8rem;
   overflow-wrap: anywhere;
 }
 
-#applications-list p {
+#applications-list p,
+.applications-lane li p,
+.account-sessions-list p {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.applications-summary dl {
+  margin: .5rem 0;
+}
+
+.applications-summary dl > div {
+  display: flex;
+  gap: .5rem;
+  justify-content: space-between;
+}
+
+.applications-summary dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.applications-board {
+  display: grid;
+  gap: .75rem;
+}
+
+.usability-notices > p {
+  margin-block: .5rem;
+}
+
+.usability-onboarding {
+  width: min(40rem, calc(100% - 2rem));
+  margin: 1rem auto;
+  padding: 1rem;
+}
+
+html[data-large-text] {
+  font-size: 112.5%;
+}
+
+html[data-reduce-motion] *,
+html[data-reduce-motion] *::before,
+html[data-reduce-motion] *::after {
+  scroll-behavior: auto !important;
+  animation-duration: .01ms !important;
+  transition-duration: .01ms !important;
+}
+
+html[data-reduce-motion] .hero-visual {
+  transform: none !important;
+}
+
+.site-error {
+  width: min(34rem, calc(100% - 2rem));
+  margin: 3rem auto;
+  padding: 1.5rem;
+}
+
+@media print {
+  html.print-analysis body > :not(main),
+  html.print-analysis main > :not(#cv-yoxla),
+  html.print-analysis #cv-yoxla > :not(:has(#result)):not(#result),
+  html.print-analysis #cv-yoxla :has(#result) > :not(:has(#result)):not(#result),
+  html.print-analysis #result button,
+  html.print-analysis #result .km-details > summary,
+  html.print-analysis #result .tabs,
+  html.print-analysis #km-card {
+    display: none !important;
+  }
+  html.print-analysis {
+    color-scheme: light;
+    --text: #172036;
+    --muted: #394761;
+    --card: #fff;
+    --bg: #fff;
+  }
+  html.print-analysis #result {
+    background: #fff;
+    color: #172036;
+    box-shadow: none;
+    margin: 0;
+    border: none;
+  }
+}
+
+.applications-lane {
+  min-width: 0;
+}
+
+.applications-lane h3 {
+  font-size: 1rem;
+}
+
+.applications-lane .btn {
+  white-space: normal;
+}
+
+@media (min-width: 620px) {
+  .applications-board {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .rewrite-head {

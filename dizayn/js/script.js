@@ -69,7 +69,8 @@ document.addEventListener("click", (event) => {
 window.matchMedia("(min-width: 1200px)").addEventListener("change", () => setMenu(false));
 
 // ===== Ümumi: ekrana girəndə animasiya =====
-const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+const systemReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+let reduceMotion = systemReducedMotion.matches;
 
 // Rəqəmi 0-dan hədəfə qədər sayaraq artır
 function countUp(element) {
@@ -82,6 +83,7 @@ function countUp(element) {
   const start = performance.now();
 
   function step(now) {
+    if (Number(element.dataset.count) !== target) return;
     const progress = Math.min((now - start) / duration, 1);
     const eased = 1 - Math.pow(1 - progress, 3);
     element.textContent = Math.round(target * eased);
@@ -227,6 +229,9 @@ async function api(path, options = {}, timeoutMs = 60000) {
   const owner = apiUser;
   const epoch = accountEpoch;
   const controller = new AbortController();
+  const stop = () => controller.abort();
+  if (options.signal?.aborted) stop();
+  else options.signal?.addEventListener("abort", stop, {once: true});
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const res = await fetch(path, { credentials: "same-origin", ...options, signal: controller.signal });
@@ -243,9 +248,11 @@ async function api(path, options = {}, timeoutMs = 60000) {
         // Cavab JSON deyil — ümumi mesaj qalır
       }
       if (res.status === 401 && owner && epoch === accountEpoch && !path.startsWith("/api/auth/")) {
+        const returnToCabinet = location.hash === "#kabinet";
         clearAccountState();
         renderUser();
         updateView();
+        window.kmUsability?.sessionExpired(returnToCabinet);
       }
       const error = new ApiError(message, res.status, detail);
       error.retryAfter = Number(res.headers?.get("Retry-After"));
@@ -258,6 +265,7 @@ async function api(path, options = {}, timeoutMs = 60000) {
     throw new ApiError("Serverə qoşulmaq alınmadı. Bağlantını yoxla.", 0);
   } finally {
     clearTimeout(timer);
+    options.signal?.removeEventListener("abort", stop);
   }
 }
 
@@ -286,6 +294,10 @@ function validationMessage(err) {
   if (field === "specialty_id" || field === "field_id") return "İxtisasını siyahıdan seç.";
   if (err.type === "missing") return `${name} boş ola bilməz.`;
   return `${name} düzgün doldurulmayıb.`;
+}
+
+function confirmUi(message) {
+  return window.confirm(window.kmT ? window.kmT(message) : message);
 }
 
 function sendJson(path, body, method = "POST", timeoutMs) {
@@ -322,7 +334,7 @@ async function signedInUser(me) {
 // Demo rejim mətnləri index.html-də qalır.
 const CV_PRIVACY_NOTE =
   "Analiz üçün PDF serverə göndərilir. PDF-in özü daimi saxlanmır, lakin ondan çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar tarixçədə (ən son 50 nəticə), fayl adı olmadan isə analiz keşində qala bilər. Kabinetdə analizi, ona bağlı planı və analiz keşini silə bilərsən; ətraflı məlumat FAQ-dadır.";
-const CV_FILE_HINT = "Yalnız PDF, maksimum 5 MB. Analiz üçün serverə göndərilir — aşağıdakı məxfilik qeydinə bax.";
+const CV_FILE_HINT = "PDF və ya DOCX, maksimum 5 MB. PDF üçün maksimum 20 səhifə. Fayl serverə göndərilir.";
 const CV_PRIVACY_FAQ =
   "Server rejimində CV-nin PDF faylı analiz üçün serverə göndərilir. PDF-in özü daimi saxlanmır və çıxarılan mətnin tam surəti bazaya yazılmır. Çıxarılan mətnin ilk 15 000 simvolu analiz üçün Gemini-yə ötürülə bilər. Analiz nəticəsi, fayl adı və CV-dən götürülən sitatlar hesabının tarixçəsində (ən son 50 nəticə) saxlanır. Eyni nəticə fayl adı olmadan analiz keşində də qala bilər. Kabinetdə hər analizi və ona bağlı yol xəritəsini, tamamlanma qeydlərini və analiz keşini silə bilərsən. Hesabın və müstəqil mentor söhbətlərinin silinməsi bu əməliyyata daxil deyil; Gemini-dəki məlumatların silinməsinə zəmanət verilmir. Beta sınağında uydurma məlumatla hazırlanmış CV istifadə et.";
 
@@ -383,6 +395,8 @@ function loadApiHistory() {
       id: String(item.id),
       date: item.created_at,
       file: item.filename,
+      title: item.title,
+      favorite: item.favorite,
       major: item.field_id,
       majorName: fieldName(item.field_id),
       total: item.score ?? 0,
@@ -402,6 +416,8 @@ const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 MB
 const cvForm = document.querySelector("#cv-form");
 const dropzone = document.querySelector("#dropzone");
 const fileInput = document.querySelector("#cv-file");
+const cvSource = document.querySelector("#cv-source");
+const cvPaste = document.querySelector("#cv-paste");
 const fileChip = document.querySelector("#file-chip");
 const fileNameEl = document.querySelector("#file-name");
 const fileSizeEl = document.querySelector("#file-size");
@@ -420,8 +436,10 @@ function formatSize(bytes) {
 
 // Faylı yoxla: xəta varsa mətnini qaytarır
 function validateFile(file) {
-  const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
-  if (!isPdf) return "Yalnız PDF faylı yükləmək olar.";
+  const name = file.name.toLowerCase();
+  if (!name.endsWith(".pdf") && !(apiMode && name.endsWith(".docx"))) {
+    return apiMode ? "Yalnız PDF və DOCX faylları qəbul olunur." : "Yalnız PDF faylı yükləmək olar.";
+  }
   if (file.size > MAX_FILE_SIZE) return `Fayl çox böyükdür (${formatSize(file.size)}). Maksimum 5 MB.`;
   return "";
 }
@@ -455,6 +473,35 @@ function clearFile() {
   fileChip.hidden = true;
   dropzone.hidden = false;
 }
+
+function selectCvSource() {
+  const paste = apiMode && cvSource.value === "text";
+  document.querySelector("#cv-file-field").hidden = paste;
+  document.querySelector("#cv-paste-field").hidden = !paste;
+  setFileError("");
+}
+
+function resetCvSource() {
+  clearFile();
+  cvPaste.value = "";
+  cvSource.value = "file";
+  selectCvSource();
+}
+
+function selectedCvSource() {
+  return apiMode && cvSource.value === "text" ? {text: cvPaste.value.trim()} : {file: selectedFile};
+}
+
+function cvRequestBody(source, fieldId, privateMode) {
+  const form = new FormData();
+  if (source.file) form.append("file", source.file);
+  else form.append("pasted_text", source.text);
+  form.append("field_id", fieldId);
+  if (privateMode) form.append("private_mode", "true");
+  return form;
+}
+
+cvSource.addEventListener("change", selectCvSource);
 
 fileInput.addEventListener("change", () => {
   if (fileInput.files[0]) setFile(fileInput.files[0]);
@@ -973,9 +1020,10 @@ function renderResult(file, major, scores, isoDate = new Date().toISOString(), t
     const li = document.createElement("li");
     li.style.setProperty("--value", scores[i]);
     li.innerHTML = `
-      <div class="bar-label"><span></span><strong>${scores[i]}</strong></div>
+      <div class="bar-label"><span></span><strong></strong></div>
       <div class="bar" aria-hidden="true"><span class="bar-fill ${scores[i] >= 70 ? "is-good" : "is-weak"}"></span></div>`;
     li.querySelector(".bar-label span").textContent = cat.name;
+    li.querySelector(".bar-label strong").textContent = scores[i];
     resultBars.appendChild(li);
   });
 
@@ -1047,6 +1095,10 @@ function renderSkills(analysis) {
 
 // ===== 5. CV Yoxla — Tab 3: 7/14/21 günlük plan =====
 const planDaysEl = document.querySelector("#plan-days");
+const planActions = document.querySelector("#plan-actions");
+const planReset = document.querySelector("#plan-reset");
+const planRegenerate = document.querySelector("#plan-regenerate");
+const planActionStatus = document.querySelector("#plan-action-status");
 const planProgressText = document.querySelector("#plan-progress-text");
 const planProgressBar = document.querySelector("#plan-progress-bar");
 const segments = document.querySelectorAll(".segment");
@@ -1149,19 +1201,24 @@ function loadApiRoadmap(id) {
   return read;
 }
 
-async function generateApiPlan(analysis) {
+async function writeApiPlan(analysis, action, message) {
   const epoch = accountEpoch;
   if (!apiUser || roadmapWrites.has(analysis.id)) return;
   roadmapWrites.add(analysis.id);
+  roadmapReads.delete(analysis.id);
   renderApiPlan(analysis);
   try {
-    const roadmap = await api(`/api/roadmap/${analysis.id}`, { method: "POST" }, 180000);
-    if (epoch !== accountEpoch || (currentAnalysis?.id !== analysis.id && !apiHistory.some(item => item.id === analysis.id))) return;
+    const roadmap = await action();
+    if (epoch !== accountEpoch || (currentAnalysis?.id !== analysis.id && !apiHistory.some(item=>item.id===analysis.id))) return;
     roadmapReads.delete(analysis.id);
     apiRoadmaps.set(analysis.id, roadmap);
-    showToast("21 günlük plan hazırdır!", "success");
+    if (message) showToast(message, "success");
+    return roadmap;
   } catch (error) {
-    if (epoch === accountEpoch) showToast(error.message, "error");
+    if (epoch === accountEpoch) {
+      if (error.status === 409 || error.status === 404) apiRoadmaps.delete(analysis.id);
+      showToast(error.message, "error");
+    }
   } finally {
     if (epoch === accountEpoch) {
       roadmapWrites.delete(analysis.id);
@@ -1170,13 +1227,43 @@ async function generateApiPlan(analysis) {
   }
 }
 
+function generateApiPlan(analysis) {
+  return writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}`, {method: "POST"}, 180000),
+    "21 günlük plan hazırdır!");
+}
+
+planReset.addEventListener("click", () => {
+  const analysis = currentAnalysis;
+  if (!analysis?.api || !apiRoadmaps.get(analysis.id)?.completed_task_ids?.length ||
+      roadmapWrites.has(analysis.id) ||
+      !confirmUi("Bu planın bütün tamamlanma işarələri silinsin? Tapşırıqlar saxlanılacaq.")) return;
+  writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}/progress`, {method: "DELETE"}),
+    "Planın irəliləyişi sıfırlandı.");
+});
+
+planRegenerate.addEventListener("click", () => {
+  const analysis = currentAnalysis;
+  const roadmap = analysis?.api && apiRoadmaps.get(analysis.id);
+  if (!roadmap?.generated || roadmap.format === "legacy_weekly" || roadmapWrites.has(analysis.id) ||
+      !confirmUi("AI yeni plan hazırlasın? Uğurlu olduqda tapşırıqlar, qeydlər, əlfəcinlər və irəliləyiş sıfırlanacaq.")) return;
+  writeApiPlan(analysis, () => api(`/api/roadmap/${analysis.id}/regenerate`, {method: "POST"}, 180000),
+    "Yeni plan hazırdır!");
+});
+
 async function renderApiPlan(analysis) {
+  if (analysis.private) {
+    planActions.hidden = true;
+    planMessage("Şəxsi analiz üçün inkişaf planı saxlanmır.");
+    updatePlanProgress(0, 0);
+    return;
+  }
   const days = analysis.planDays;
   segments.forEach((btn) => {
     btn.setAttribute("aria-pressed", String(Number(btn.dataset.days) === days));
   });
 
   const roadmap = apiRoadmaps.get(analysis.id);
+  planActions.hidden = !roadmap?.generated;
   if (!roadmap) {
     const epoch = accountEpoch;
     planMessage("Plan yüklənir…");
@@ -1199,6 +1286,15 @@ async function renderApiPlan(analysis) {
   }
 
   const legacy = roadmap.format === "legacy_weekly";
+  const writing = roadmapWrites.has(analysis.id);
+  planReset.disabled = writing || !roadmap.completed_task_ids?.length;
+  planRegenerate.hidden = legacy;
+  planRegenerate.disabled = writing;
+  const workspace = roadmap.workspace;
+  planActionStatus.textContent = writing ? "Plan yenilənir…" : workspace?.paused ? "Plan dayandırılıb." : "";
+  const manage = document.querySelector("#roadmap-workspace-open");
+  manage.hidden = !workspace;
+  manage.disabled = writing;
   document.querySelector("#panel-plan .segmented").hidden = legacy;
 
   // Plan hələ yaradılmayıb — AI ilə yaratmaq düyməsi
@@ -1250,14 +1346,17 @@ async function renderApiPlan(analysis) {
     planDaysEl.append(heading, goal);
     // Tapşırıqları günlərə qruplaşdır
     const byDay = new Map();
-    phase.tasks.forEach((task, index) => {
+    const [first, last] = phase.days.split("-").map(Number);
+    const tasks = workspace
+      ? workspace.tasks.filter(task => task.day >= first && task.day <= last).map(task => ({task, id: task.id}))
+      : phase.tasks.map((task, index) => ({task, id: `${phase.key}-${index}`}));
+    tasks.forEach(({task, id}) => {
       const period = legacy ? task.week : task.day;
       if (!byDay.has(period)) byDay.set(period, []);
-      byDay.get(period).push({ task, id: `${phase.key}-${index}` });
+      byDay.get(period).push({ task, id });
     });
 
     if (!legacy) {
-      const [first, last] = phase.days.split("-").map(Number);
       for (let d = first; d <= last; d++) if (!byDay.has(d)) byDay.set(d, []);
     }
     [...byDay.keys()].sort((a, b) => a - b).forEach((dayNumber) => {
@@ -1276,22 +1375,24 @@ async function renderApiPlan(analysis) {
         list.appendChild(rest);
       }
       byDay.get(dayNumber).forEach(({ task, id }) => {
-        total += 1;
-        if (checked.has(id)) done += 1;
+        if (!task.skipped) {
+          total += 1;
+          if (checked.has(id)) done += 1;
+        }
         const li = document.createElement("li");
         const label = document.createElement("label");
         label.className = "plan-task";
         const box = document.createElement("input");
         box.type = "checkbox";
         box.checked = checked.has(id);
-        box.disabled = roadmapWrites.has(analysis.id);
+        box.disabled = writing || Boolean(workspace?.paused || task.skipped);
         box.dataset.task = id;
         const span = document.createElement("span");
-        span.textContent = `${task.title} — ${task.details}`;
+        span.textContent = task.details ? `${task.title} — ${task.details}` : task.title;
         const meta = document.createElement("small");
         meta.className = "plan-task-meta";
-        meta.textContent = `Nəticə: ${task.deliverable}`;
-        span.appendChild(meta);
+        meta.textContent = task.skipped ? "Keçilib" : task.custom ? "Şəxsi tapşırıq" : `Nəticə: ${task.deliverable}`;
+        if (task.skipped || task.custom || task.deliverable) span.appendChild(meta);
         label.append(box, span);
         li.appendChild(label);
         list.appendChild(li);
@@ -1303,9 +1404,11 @@ async function renderApiPlan(analysis) {
 
   appendPlanResources(analysis, roadmap, phases);
   updatePlanProgress(total, done);
+  window.kmAutoReschedule?.(analysis, workspace);
 }
 
 function renderPlan(analysis) {
+  planActions.hidden = true;
   if (analysis.api) {
     renderApiPlan(analysis);
     return;
@@ -1359,24 +1462,10 @@ planDaysEl.addEventListener("change", async (event) => {
 
   if (currentAnalysis.api) {
     const analysis = currentAnalysis;
-    const epoch = accountEpoch;
     const box = event.target;
-    if (roadmapWrites.has(analysis.id)) { renderApiPlan(analysis); return; }
-    roadmapWrites.add(analysis.id);
-    boxes.forEach((input) => { input.disabled = true; });
-    try {
-      const updated = await sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
-        { completed: box.checked }, "PUT");
-      if (epoch !== accountEpoch || (currentAnalysis?.id !== analysis.id && !apiHistory.some(item => item.id === analysis.id))) return;
-      roadmapReads.delete(analysis.id);
-      apiRoadmaps.set(analysis.id, updated);
-    } catch (error) {
-      if (epoch === accountEpoch) showToast(error.message, "error");
-    } finally {
-      if (epoch === accountEpoch) roadmapWrites.delete(analysis.id);
-      if (currentAnalysis === analysis) renderApiPlan(analysis);
-    }
-    return;
+    const completed = box.checked;
+    return writeApiPlan(analysis, () => sendJson("/api/roadmap/" + analysis.id + "/tasks/" + box.dataset.task,
+      { completed }, "PUT"));
   } else {
     const done = boxes.filter((b) => b.checked).map((b) => Number(b.dataset.index));
     writeStorage(planKey(currentAnalysis, currentAnalysis.planDays), JSON.stringify(done));
@@ -1516,7 +1605,9 @@ function planStats(entry) {
     const roadmap = apiRoadmaps.get(entry.id);
     if (!roadmap) return entry.planProgress || { days: 21, done: 0, total: 0, percent: null };
     if (!roadmap.generated) return { days: 21, done: 0, total: 0, percent: null };
-    const ids = roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
+    const ids = roadmap.workspace
+      ? roadmap.workspace.tasks.filter(task => !task.skipped).map(task => task.id)
+      : roadmap.roadmap.flatMap((phase) => phase.tasks.map((_, i) => `${phase.key}-${i}`));
     const done = readApiPlanState(entry).filter((id) => ids.includes(id)).length;
     return { days: roadmap.format === "legacy_weekly" ? 90 : 21, done, total: ids.length, percent: ids.length ? Math.round((done / ids.length) * 100) : 0 };
   }
@@ -1534,8 +1625,9 @@ function planStats(entry) {
 // Analizi CV Yoxla bölməsində (4 tabı ilə) göstər
 function presentAnalysis(entry) {
   const full = withSkills(entry);
-  result.dataset.evaluationId = entry.api ? entry.id : "";
+  result.dataset.evaluationId = entry.api && !entry.private && entry.id ? entry.id : "";
   document.querySelector("#result-title").textContent = entry.api ? "Analiz nəticəsi" : "Nümunə analiz nəticəsi";
+  document.querySelector("#cv-report-pdf").hidden = !entry.api;
   renderResult({ name: entry.file }, entry.majorName || entry.major, entry.scores, entry.date, entry.api ? entry.total : null);
   if (entry.api) {
     applyApiResult(entry);
@@ -1567,7 +1659,7 @@ function renderHistory(currentId) {
 }
 
 // ===== 5. CV Yoxla: real AI analizi (API rejimi) =====
-async function runApiAnalysis(file, fieldId) {
+async function runApiAnalysis(source, fieldId) {
   if (analyzeBtn.disabled) return;
   const epoch = accountEpoch;
   analyzeBtn.disabled = true;
@@ -1577,20 +1669,33 @@ async function runApiAnalysis(file, fieldId) {
   stopApiEvaluation = stopLoader;
 
   try {
-    const form = new FormData();
-    form.append("file", file);
-    form.append("field_id", fieldId);
+    const privateMode = Boolean(document.querySelector("#cv-private")?.checked);
+    const form = cvRequestBody(source, fieldId, privateMode);
     form.append("consent", "true");
-    const data = await api("/api/evaluate", { method: "POST", body: form }, 180000);
+    form.append("require_review", "true");
+    const evaluate = () => api("/api/evaluate", {method: "POST", body: form}, 180000);
+    let data;
+    try {
+      data = await evaluate();
+    } catch (error) {
+      if (error.status !== 409 || error.detail?.code !== "cv-review") throw error;
+      if (epoch !== accountEpoch || !window.kmConfirmCvReview?.(error.detail)) return;
+      form.append("reviewed", "true");
+      data = await evaluate();
+    }
 
     if (epoch !== accountEpoch) return;
     const entry = fromEvaluation(data, data.evaluation_id);
-    apiHistory = [entry, ...apiHistory.filter((item) => item.id !== entry.id)];
-    apiRoadmaps.delete(entry.id);
+    entry.private = privateMode;
+    if (!privateMode) {
+      apiHistory = [entry, ...apiHistory.filter((item) => item.id !== entry.id)];
+      apiRoadmaps.delete(entry.id);
+    }
     presentAnalysis(entry);
-    showToast("Analiz hazırdır!", "success");
+    showToast(privateMode ? "Şəxsi analiz hazırdır. Nəticə saxlanmadı." : "Analiz hazırdır!", "success");
     result.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
     result.focus({ preventScroll: true });
+    if (privateMode) return;
 
     // Tarixçəni yenilə (4-cü tab və kabinet üçün)
     historyRead = null; // A read started before this write can contain an earlier snapshot.
@@ -1616,9 +1721,13 @@ cvForm.addEventListener("submit", async (event) => {
 
   let firstInvalid = null;
 
-  if (!selectedFile) {
-    setFileError("Əvvəlcə PDF formatında CV-ni yüklə.");
-    firstInvalid = fileInput;
+  const source = selectedCvSource();
+  if (!source.file && !source.text) {
+    if (apiMode && cvSource.value === "text") firstInvalid = cvPaste;
+    else {
+      setFileError(apiMode ? "PDF və ya DOCX formatında CV seç." : "Əvvəlcə PDF formatında CV-ni yüklə.");
+      firstInvalid = fileInput;
+    }
   }
 
   if (!majorSelect.value || (apiMode && !apiFields.some(f => f.id === majorSelect.value))) {
@@ -1628,12 +1737,12 @@ cvForm.addEventListener("submit", async (event) => {
   }
 
   if (firstInvalid) {
-    showToast("Zəhmət olmasa CV faylını və ixtisası seç.", "error");
+    showToast(apiMode ? "CV mənbəyini və ixtisası seç." : "Zəhmət olmasa CV faylını və ixtisası seç.", "error");
     firstInvalid.focus();
     return;
   }
 
-  const file = selectedFile;
+  const file = source.file;
   const major = majorSelect.value;
 
   // API rejimi: analiz yalnız hesaba daxil olmuş istifadəçi üçündür (nəticə tarixçədə saxlanır)
@@ -1648,7 +1757,7 @@ cvForm.addEventListener("submit", async (event) => {
       document.querySelector("#cv-consent").focus();
       return;
     }
-    await runApiAnalysis(file, major);
+    await runApiAnalysis(source, major);
     return;
   }
 
@@ -1685,7 +1794,7 @@ cvForm.addEventListener("submit", async (event) => {
 
 resultReset.addEventListener("click", () => {
   result.hidden = true;
-  clearFile();
+  resetCvSource();
   cvForm.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
   fileInput.focus({ preventScroll: true });
 });
@@ -1828,6 +1937,11 @@ function showOtpScreen(challenge) {
 }
 
 async function finishSignIn(me) {
+  if (me.authenticator_required) {
+    resetOtpScreen();
+    window.kmAccountFactors?.showPrompt();
+    return;
+  }
   apiUser = await signedInUser(me);
   resetOtpScreen();
   signIn(`Xoş gəldin, ${userLabel(apiUser)}!`);
@@ -1865,7 +1979,8 @@ document.querySelectorAll(".pass-toggle").forEach((btn) => {
 });
 
 document.querySelector("#google-btn").addEventListener("click", () => {
-  googleNote.textContent = "Google ilə giriş planlaşdırılır. Hazırda e-poçt ilə daxil ola bilərsən.";
+  if (apiMode && window.kmAccountIdentity) window.kmAccountIdentity.googleSignIn();
+  else googleNote.textContent = "Google ilə giriş planlaşdırılır. Hazırda e-poçt ilə daxil ola bilərsən.";
 });
 
 // Xətaları göstər / təmizlə
@@ -1892,6 +2007,7 @@ function fieldError(id, message) {
 // Header-i istifadəçiyə görə yenilə
 function renderUser() {
   const user = getCurrentUser();
+  window.kmUsability?.accountChanged(user);
 
   const cvAuthHint = document.querySelector("#cv-auth-hint");
   if (cvAuthHint) cvAuthHint.hidden = !apiMode || Boolean(user);
@@ -1902,6 +2018,7 @@ function renderUser() {
   if (!user) return;
 
   document.querySelector("#user-avatar").textContent = userLabel(user).charAt(0).toUpperCase();
+  window.kmAccountIdentity?.avatar();
   document.querySelector("#user-name").textContent = userLabel(user);
   document.querySelector("#user-full-name").textContent = userFullLabel(user);
   document.querySelector("#user-email").textContent = user.email;
@@ -1985,11 +2102,11 @@ registerForm.addEventListener("submit", async (event) => {
     const me = await sendJson("/api/auth/signup", {
       email, password: pass, first_name: name, last_name: surname, specialty_id: major, consent,
     });
-    registerForm.reset();
-    activateTab(document.getElementById("tab-login"), false);
-    document.querySelector("#login-email").value = me.email;
-    document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
-    document.querySelector("#login-pass").focus();
+    if (Number.isInteger(me.expires_in)) {
+      window.kmAccountIdentity?.verifySignup(email, me);
+      return;
+    }
+    finishSignup(me.email);
   } catch (error) {
     if (error.status === 409) {
       fieldError("reg-email", error.message);
@@ -2017,6 +2134,15 @@ registerForm.addEventListener("submit", async (event) => {
   }
 });
 
+function finishSignup(email) {
+  registerForm.reset();
+  if (!authModal.open) openAuth("tab-login");
+  else activateTab(document.getElementById("tab-login"), false);
+  document.querySelector("#login-email").value = email;
+  document.querySelector("#login-notice").textContent = "Hesab yaradıldı. İndi daxil ol.";
+  document.querySelector("#login-pass").focus();
+}
+
 // Giriş
 loginForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2041,7 +2167,7 @@ loginForm.addEventListener("submit", async (event) => {
   try {
     const challenge = await sendJson("/api/auth/login", { email, password: pass.value });
     pass.value = "";
-    if (Number.isInteger(challenge.expires_in)) {
+    if (Number.isInteger(challenge.expires_in) && !challenge.authenticator_required) {
       activateTab(document.querySelector("#tab-login"), false);
       showOtpScreen(challenge);
     } else {
@@ -2071,11 +2197,32 @@ document.addEventListener("click", (event) => {
 });
 
 function clearAccountState() {
+  window.kmAccountIdentity?.reset();
+  for (const name of ["roadmap-workspace", "roadmap-library", "cv-preview"]) {
+    const dialog = document.getElementById(name);
+    if (dialog?.open) dialog.close();
+  }
+  const privacy = document.querySelector("#privacy-modal");
+  if (privacy?.open) privacy.close();
   const applications = document.querySelector("#applications-modal");
   if (applications.open) applications.close();
+  window.kmResetApplicationUndo?.();
+  const sessions = document.querySelector("#sessions-modal");
+  if (sessions?.open) sessions.close();
   apiUser = null;
   accountEpoch++;
   apiHistory = [];
+  historyControls.reset();
+  historySelected.clear();
+  if (historyDeleteModal.open) historyDeleteModal.close();
+  if (historyCompareModal.open) historyCompareModal.close();
+  selectionControls.hidden = true;
+  updateHistorySelection();
+  if (historyEditModal.open) historyEditModal.close();
+  historyControls.hidden = true;
+  historyField.replaceChildren(new Option("Bütün ixtisaslar", ""));
+  document.querySelector("#cabinet-history").replaceChildren();
+  document.querySelector("#cabinet-history-no-match").hidden = true;
   historyRead = null;
   apiRoadmaps.clear();
   roadmapReads.clear();
@@ -2084,14 +2231,26 @@ function clearAccountState() {
   profileOwner = null;
   profileForm.reset();
   profileForm.querySelector('button[type="submit"]').disabled = false;
-  clearFile();
+  resetCvSource();
   stopApiEvaluation?.();
   stopApiEvaluation = null;
   analyzeBtn.disabled = false;
   analyzeBtn.textContent = "Analiz et";
   document.querySelector("#cv-consent").checked = false;
+  document.querySelector("#cv-private").checked = false;
   result.hidden = true;
   currentAnalysis = null;
+  for (const id of [
+    "result-meta", "result-summary", "result-verdict", "result-bars", "result-strengths",
+    "result-weaknesses", "result-explanations", "result-recommendations", "gap-summary",
+    "skills-have", "skills-missing", "plan-days", "plan-action-status", "jobs-list", "history-body",
+  ]) document.getElementById(id).textContent = "";
+  document.querySelector("#result-number").dataset.count = "0";
+  document.querySelector("#result-number").textContent = "0";
+  resultRing.style.setProperty("--score", 0);
+  document.querySelector("#gap-bar").style.setProperty("--value", 0);
+  updatePlanProgress(0, 0);
+  window.kmClearResultCard?.();
 }
 
 async function logout() {
@@ -2181,13 +2340,18 @@ function updateView() {
 // API rejimi: kabinet açılanda tarixçəni və son analizin planını serverdən yenilə
 async function refreshApiCabinet() {
   const epoch = accountEpoch;
+  const retry = document.querySelector("#retry-history");
+  if (retry) retry.hidden = true;
   try {
     await loadApiHistory();
     if (epoch !== accountEpoch) return;
     const latest = apiHistory[0];
     if (latest && !roadmapWrites.has(latest.id)) await loadApiRoadmap(latest.id);
   } catch (error) {
-    if (epoch === accountEpoch) showToast(error.message, "error");
+    if (epoch === accountEpoch) {
+      if (retry) retry.hidden = false;
+      showToast(error.message, "error");
+    }
   }
   if (epoch === accountEpoch && !cabinet.hidden && apiUser) renderCabinet(apiUser);
 }
@@ -2238,19 +2402,319 @@ function renderCabinet(user) {
       ? "Plan hələ yaradılmayıb — nəticənin 3-cü tabında yarat"
       : `${plan.days} günlük plan · ${plan.done} / ${plan.total} tapşırıq`;
 
-  // Tarixçə cədvəli
-  const body = document.querySelector("#cabinet-history");
-  body.innerHTML = "";
-  document.querySelector("#cabinet-table-wrap").hidden = !entries.length;
-  document.querySelector("#cabinet-empty").hidden = Boolean(entries.length);
+  syncHistoryFields(entries);
+  renderCabinetHistory(entries);
 
-  entries.forEach((entry) => {
+  if (profileOwner === user.id && apiMode) return;
+  profileOwner = user.id;
+  document.querySelector("#profile-education").value = user.education || "";
+  document.querySelector("#profile-interests").value = user.interests || "";
+  document.querySelector("#profile-skills").value = (user.skills || []).join(", ");
+  document.querySelector("#profile-name").value = user.name;
+  document.querySelector("#profile-surname").value = user.surname;
+  document.querySelector("#profile-email").value = user.email;
+  profileMajor.value = user.major;
+  ["profile-name", "profile-surname", "profile-major"].forEach((id) => fieldError(id, ""));
+}
+
+const historyControls = document.querySelector("#cabinet-history-controls");
+const historySearch = document.querySelector("#cabinet-history-search");
+const historyField = document.querySelector("#cabinet-history-field");
+const historyPeriod = document.querySelector("#cabinet-history-period");
+const historySort = document.querySelector("#cabinet-history-sort");
+const historyFavorites = document.querySelector("#cabinet-history-favorites");
+const historyEditModal = document.querySelector("#history-edit-modal");
+const historyEditForm = document.querySelector("#history-edit-form");
+const historyEditName = document.querySelector("#history-edit-name");
+const historyEditFavorite = document.querySelector("#history-edit-favorite");
+const historyEditError = document.querySelector("#history-edit-error");
+const historyEditSubmit = historyEditForm.querySelector('button[type="submit"]');
+let historyEditing = null;
+const historySelected = new Set();
+const selectionControls = document.querySelector("#history-selection-controls");
+const selectionReview = document.querySelector("#history-selection-review");
+const selectionCount = document.querySelector("#history-selection-count");
+const historyCompare = document.querySelector("#history-compare");
+const historyCompareModal = document.querySelector("#history-compare-modal");
+const historyCompareStatus = document.querySelector("#history-compare-status");
+const historyCompareContent = document.querySelector("#history-compare-content");
+const historyCompareRows = document.querySelector("#history-compare-rows");
+const historyCompareRetry = document.querySelector("#history-compare-retry");
+let comparisonRequest;
+const historyDeleteModal = document.querySelector("#history-delete-modal");
+const historyDeleteList = document.querySelector("#history-delete-list");
+const historyDeleteConfirm = document.querySelector("#history-delete-confirm");
+const historyDeleteError = document.querySelector("#history-delete-error");
+let pendingHistoryDeletion = [];
+
+function updateHistorySelection() {
+  selectionReview.disabled = !historySelected.size;
+  historyCompare.disabled = historySelected.size !== 2;
+  selectionCount.textContent = historySelected.size;
+}
+
+function comparisonMetrics(earlier, later) {
+  const byKey = result => new Map(result.categories.map(category => [category.key, category]));
+  const first = byKey(earlier);
+  const second = byKey(later);
+  return [
+    ["Ümumi bal", earlier.overall_score, later.overall_score],
+    ...CATEGORY_ORDER.map(key => [
+      (first.get(key) || second.get(key))?.label || key,
+      first.get(key)?.score,
+      second.get(key)?.score,
+    ]),
+  ];
+}
+
+async function compareHistory(entries) {
+  const request = comparisonRequest = Symbol();
+  const epoch = accountEpoch;
+  const active = () => comparisonRequest === request && accountEpoch === epoch && historyCompareModal.open;
+  historyCompareContent.hidden = true;
+  historyCompareRows.replaceChildren();
+  historyCompareRetry.hidden = true;
+  historyCompareStatus.textContent = "Analizlər yüklənir…";
+  try {
+    const details = await Promise.all(entries.map(entry => api(`/api/history/${encodeURIComponent(entry.id)}`)));
+    if (!active()) return;
+    const [earlier, later] = details.map(detail => detail.result);
+    const sameField = Boolean(earlier.field_id) && earlier.field_id === later.field_id;
+    document.querySelector("#history-compare-fields").hidden = sameField;
+    document.querySelector("#history-compare-delta").hidden = !sameField;
+    const rows = [
+      ["Analizin adı", ...entries.map(entry => entry.title || entry.file)],
+      ["Tarix", ...entries.map(entry => formatDate(entry.date))],
+      ["İxtisas", earlier.field_name, later.field_name],
+      ...comparisonMetrics(earlier, later),
+    ];
+    for (const [label, left, right] of rows) {
+      const row = historyCompareRows.insertRow();
+      const header = document.createElement("th");
+      header.scope = "row";
+      header.textContent = label;
+      row.append(header);
+      row.insertCell().textContent = left ?? "—";
+      row.insertCell().textContent = right ?? "—";
+      if (sameField) {
+        const delta = Number.isFinite(left) && Number.isFinite(right) ? right - left : null;
+        row.insertCell().textContent = delta === null ? "—" : delta > 0 ? `+${delta}` : String(delta);
+      }
+    }
+    historyCompareStatus.textContent = "";
+    historyCompareContent.hidden = false;
+  } catch {
+    if (!active()) return;
+    historyCompareStatus.textContent = "Analizləri yükləmək alınmadı.";
+    historyCompareRetry.hidden = false;
+    historyCompareRetry.onclick = () => compareHistory(entries);
+  }
+}
+
+historyCompare.addEventListener("click", () => {
+  if (!apiUser || historyCompareModal.open) return;
+  const entries = historyForCurrentUser().filter(entry => historySelected.has(entry.id))
+    .sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || Number(a.id) - Number(b.id));
+  if (entries.length !== 2) return;
+  historyCompareModal.showModal();
+  compareHistory(entries);
+});
+document.querySelector("#history-compare-close").onclick = () => historyCompareModal.close();
+historyCompareModal.addEventListener("close", () => {
+  if (historyCompareModal.open) return;
+  comparisonRequest = null;
+  historyCompareRows.replaceChildren();
+  historyCompareRetry.onclick = null;
+});
+
+selectionReview.addEventListener("click", () => {
+  if (!apiUser || historyDeleteModal.open) return;
+  const selected = historyForCurrentUser().filter(entry => historySelected.has(entry.id));
+  if (!selected.length) return;
+  pendingHistoryDeletion = selected.map(entry => entry.id);
+  historyDeleteList.replaceChildren(...selected.map(entry => {
+    const row = document.createElement("li");
+    row.textContent = entry.title ? `${entry.title} · ${entry.file}` : entry.file;
+    return row;
+  }));
+  historyDeleteError.textContent = "";
+  historyDeleteModal.showModal();
+});
+
+historyDeleteModal.addEventListener("cancel", event => {
+  if (historyDeleteConfirm.disabled) event.preventDefault();
+});
+document.querySelector("#history-delete-close").addEventListener("click", () => {
+  if (!historyDeleteConfirm.disabled) historyDeleteModal.close();
+});
+historyDeleteModal.addEventListener("close", () => {
+  if (historyDeleteModal.open) return;
+  pendingHistoryDeletion = [];
+  historyDeleteList.replaceChildren();
+  historyDeleteConfirm.disabled = false;
+});
+historyDeleteConfirm.addEventListener("click", async () => {
+  if (!apiUser || !pendingHistoryDeletion.length || historyDeleteConfirm.disabled) return;
+  const epoch = accountEpoch;
+  historyDeleteConfirm.disabled = true;
+  historyDeleteError.textContent = "";
+  try {
+    const response = await sendJson("/api/history/bulk-delete", {
+      ids: pendingHistoryDeletion.map(Number),
+    });
+    if (epoch !== accountEpoch) return;
+    historyDeleteModal.close();
+    applyHistoryDeletion(response.deleted.map(String));
+    (historyControls.hidden ? document.querySelector("#cabinet-empty a") : historySearch).focus();
+    showToast("Seçilən analizlər silindi.", "success");
+  } catch (error) {
+    if (epoch === accountEpoch) historyDeleteError.textContent = error.message;
+  } finally {
+    if (epoch === accountEpoch) historyDeleteConfirm.disabled = false;
+  }
+});
+
+function applyHistoryDeletion(ids) {
+  const removed = new Set(ids);
+  historyRead = null;
+  apiHistory = apiHistory.filter(item => !removed.has(item.id));
+  for (const id of removed) {
+    historySelected.delete(id);
+    apiRoadmaps.delete(id);
+    roadmapReads.delete(id);
+  }
+  if (currentAnalysis && removed.has(currentAnalysis.id)) {
+    currentAnalysis = null;
+    result.hidden = true;
+  } else if (currentAnalysis) renderHistory(currentAnalysis.id);
+  renderCabinet(getCurrentUser());
+}
+
+function openHistoryEditor(entry) {
+  if (!apiUser || historyEditModal.open) return;
+  historyEditing = entry.id;
+  historyEditName.value = entry.title || "";
+  historyEditFavorite.checked = Boolean(entry.favorite);
+  historyEditError.textContent = "";
+  historyEditModal.showModal();
+  historyEditName.focus();
+}
+
+historyEditModal.addEventListener("cancel", (event) => {
+  if (historyEditSubmit.disabled) event.preventDefault();
+});
+document.querySelector("#history-edit-close").addEventListener("click", () => {
+  if (!historyEditSubmit.disabled) historyEditModal.close();
+});
+historyEditModal.addEventListener("close", () => {
+  if (historyEditModal.open) return;
+  historyEditing = null;
+  historyEditForm.reset();
+  historyEditSubmit.disabled = false;
+});
+historyEditForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!historyEditing || !apiUser || historyEditSubmit.disabled) return;
+  const id = historyEditing;
+  const epoch = accountEpoch;
+  historyEditSubmit.disabled = true;
+  historyEditError.textContent = "";
+  try {
+    const saved = await sendJson("/api/history/" + encodeURIComponent(id), {
+      title: historyEditName.value.trim() || null, favorite: historyEditFavorite.checked,
+    }, "PATCH");
+    if (epoch !== accountEpoch) return;
+    historyRead = null;
+    apiHistory = apiHistory.map(entry => entry.id === id ? {
+      ...entry, title: saved.title, favorite: saved.favorite,
+    } : entry);
+    historyEditModal.close();
+    renderCabinetHistory(historyForCurrentUser());
+    historySearch.focus();
+    showToast("Analiz məlumatları yeniləndi.", "success");
+  } catch (error) {
+    if (epoch === accountEpoch) historyEditError.textContent = error.message;
+  } finally {
+    if (epoch === accountEpoch) historyEditSubmit.disabled = false;
+  }
+});
+
+function syncHistoryFields(entries) {
+  const selected = historyField.value;
+  const unique = new Map();
+  for (const entry of entries) {
+    if (entry.major) unique.set(entry.major, entry.majorName || entry.major);
+  }
+  const fields = [...unique].sort((a, b) => a[1].localeCompare(b[1], "az"));
+  historyField.replaceChildren(new Option("Bütün ixtisaslar", ""),
+    ...fields.map(([id, label]) => new Option(label, id)));
+  historyField.value = unique.has(selected) ? selected : "";
+}
+
+function selectCabinetEntries(entries, {query, major, days, sort, favorites}, now = new Date()) {
+  const normalize = (value) => value.normalize("NFC").toLocaleLowerCase("az");
+  const search = normalize(query.trim());
+  const earliest = new Date(now);
+  if (days) {
+    earliest.setHours(0, 0, 0, 0);
+    earliest.setDate(earliest.getDate() - days + 1);
+  }
+  const matches = entries.filter((entry) => {
+    if (favorites && !entry.favorite) return false;
+    if (major && entry.major !== major) return false;
+    if (days) {
+      const date = new Date(entry.date);
+      if (!(date >= earliest && date <= now)) return false;
+    }
+    return !search || [entry.title, entry.file, entry.majorName || entry.major].some(
+      (value) => typeof value === "string" && normalize(value).includes(search));
+  });
+  const newestFirst = (a, b) => Date.parse(b.date) - Date.parse(a.date);
+  if (sort === "highest") return matches.sort((a, b) => b.total - a.total || newestFirst(a, b));
+  if (sort === "lowest") return matches.sort((a, b) => a.total - b.total || newestFirst(a, b));
+  if (sort === "oldest") return matches.sort((a, b) => newestFirst(b, a));
+  return matches.sort(newestFirst);
+}
+
+function renderCabinetHistory(entries) {
+  const visible = selectCabinetEntries(entries, {
+    query: historySearch.value, major: historyField.value, days: Number(historyPeriod.value), sort: historySort.value,
+    favorites: historyFavorites.checked,
+  });
+  const body = document.querySelector("#cabinet-history");
+  body.replaceChildren();
+  const visibleIds = new Set(visible.map(entry => entry.id));
+  for (const id of historySelected) {
+    if (!visibleIds.has(id)) historySelected.delete(id);
+  }
+  selectionControls.hidden = !apiUser || !visible.length;
+  updateHistorySelection();
+  historyControls.hidden = !entries.length;
+  document.querySelector("#cabinet-table-wrap").hidden = !visible.length;
+  document.querySelector("#cabinet-empty").hidden = Boolean(entries.length);
+  document.querySelector("#cabinet-history-no-match").hidden = !entries.length || Boolean(visible.length);
+
+  visible.forEach((entry) => {
     const tr = document.createElement("tr");
     const stats = planStats(entry);
     const planText = stats.percent === null ? "—" : `${stats.percent}%`;
-    [formatDate(entry.date), entry.file, entry.majorName || entry.major, `${entry.total}/100`, planText].forEach((value) => {
+    [formatDate(entry.date), entry.title || entry.file, entry.majorName || entry.major, `${entry.total}/100`, planText].forEach((value, index) => {
       const td = document.createElement("td");
       td.textContent = value;
+      if (index === 1 && (entry.title || entry.favorite)) {
+        if (entry.title && entry.title !== entry.file) {
+          const filename = document.createElement("p");
+          filename.className = "field-hint";
+          filename.textContent = entry.file;
+          td.append(filename);
+        }
+        if (entry.favorite) {
+          const favorite = document.createElement("p");
+          favorite.className = "field-hint";
+          favorite.textContent = "Sevimli";
+          td.append(favorite);
+        }
+      }
       tr.appendChild(td);
     });
     const actionTd = document.createElement("td");
@@ -2262,28 +2726,39 @@ function renderCabinet(user) {
     viewBtn.addEventListener("click", () => openAnalysisFromCabinet(entry));
     actionTd.appendChild(viewBtn);
     if (apiMode) {
+      const pick = document.createElement("label");
+      pick.className = "field-hint";
+      const checkbox = document.createElement("input");
+      checkbox.type = "checkbox";
+      checkbox.checked = historySelected.has(entry.id);
+      checkbox.setAttribute("aria-label", `${entry.title || entry.file}: seç`);
+      checkbox.addEventListener("change", () => {
+        if (checkbox.checked) historySelected.add(entry.id);
+        else historySelected.delete(entry.id);
+        updateHistorySelection();
+      });
+      pick.append(checkbox, " Seç");
+      actionTd.appendChild(pick);
+      const edit = document.createElement("button");
+      edit.type = "button";
+      edit.className = "btn btn-ghost";
+      edit.textContent = "Redaktə et";
+      edit.addEventListener("click", () => openHistoryEditor(entry));
+      actionTd.appendChild(edit);
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn btn-ghost";
       remove.textContent = "Sil";
       remove.setAttribute("aria-label", `${entry.file}: analizi sil`);
       remove.addEventListener("click", async () => {
-        if (!window.confirm("Analiz və ona bağlı yol xəritəsi silinsin? Bu əməliyyat geri qaytarılmır.")) return;
+        if (!confirmUi("Analiz və ona bağlı yol xəritəsi silinsin? Bu əməliyyat geri qaytarılmır.")) return;
         const epoch = accountEpoch;
         remove.disabled = true;
         viewBtn.disabled = true;
         try {
           await api("/api/history/" + encodeURIComponent(entry.id), { method: "DELETE" });
           if (epoch !== accountEpoch) return;
-          historyRead = null;
-          apiHistory = apiHistory.filter((item) => item.id !== entry.id);
-          apiRoadmaps.delete(entry.id);
-          roadmapReads.delete(entry.id);
-          if (currentAnalysis?.id === entry.id) {
-            currentAnalysis = null;
-            result.hidden = true;
-          } else if (currentAnalysis) renderHistory(currentAnalysis.id);
-          renderCabinet(getCurrentUser());
+          applyHistoryDeletion([entry.id]);
           showToast("Analiz silindi.", "success");
         } catch (error) {
           if (epoch === accountEpoch) showToast(error.message, "error");
@@ -2297,18 +2772,13 @@ function renderCabinet(user) {
     tr.appendChild(actionTd);
     body.appendChild(tr);
   });
-
-  if (profileOwner === user.id && apiMode) return;
-  profileOwner = user.id;
-  document.querySelector("#profile-education").value = user.education || "";
-  document.querySelector("#profile-interests").value = user.interests || "";
-  document.querySelector("#profile-skills").value = (user.skills || []).join(", ");
-  document.querySelector("#profile-name").value = user.name;
-  document.querySelector("#profile-surname").value = user.surname;
-  document.querySelector("#profile-email").value = user.email;
-  profileMajor.value = user.major;
-  ["profile-name", "profile-surname", "profile-major"].forEach((id) => fieldError(id, ""));
 }
+
+historySearch.addEventListener("input", () => renderCabinetHistory(historyForCurrentUser()));
+for (const filter of [historyField, historyPeriod, historySort, historyFavorites]) {
+  filter.addEventListener("change", () => renderCabinetHistory(historyForCurrentUser()));
+}
+historyControls.addEventListener("submit", (event) => event.preventDefault());
 
 // Tarixçədən köhnə analizi aç
 async function openAnalysisFromCabinet(entry) {
@@ -2397,6 +2867,7 @@ profileForm.addEventListener("submit", async (event) => {
   majorSelect.value = major;
   renderCabinet(user);
   showToast("Profil yadda saxlanıldı.", "success");
+  window.kmUsability?.profileSaved();
 });
 
 document.querySelector("#profile-suggest").addEventListener("click", async () => {
@@ -2498,16 +2969,9 @@ function demoContainsAbuse(text) {
 const chatSub = document.querySelector("#chat-sub");
 const chatChips = document.querySelector("#chat-chips");
 const chatSend = chatForm.querySelector(".chat-send");
-let chatHistoryLoaded = false;
-let chatHistoryRequest = null;
-let chatBusy = false;
-let chatVersion = 0;
 
 function resetChat() {
-  chatVersion += 1;
-  chatHistoryLoaded = false;
-  chatHistoryRequest = null;
-  chatBusy = false;
+  window.kmMentor?.reset();
   chatStarted = false;
   chatForm.reset();
   chatSend.disabled = false;
@@ -2656,32 +3120,9 @@ function updateChatMode() {
   else chatSub.textContent = "Demo · AI deyil, hazır cavablar";
 }
 
-async function restoreMentorHistory() {
-  if (!apiUser || chatHistoryLoaded) return;
-  if (chatHistoryRequest) return chatHistoryRequest;
-
-  const version = chatVersion;
-  chatHistoryRequest = (async () => {
-    try {
-      const history = await api("/api/mentor/history");
-      if (version !== chatVersion) return;
-      history.forEach((turn) => {
-        addMessage("user", turn.question);
-        addMessage("bot", turn.answer);
-      });
-      chatHistoryLoaded = true;
-    } catch (err) {
-      if (version === chatVersion) showToast(err.message, "error");
-    } finally {
-      if (version === chatVersion) chatHistoryRequest = null;
-    }
-  })();
-  return chatHistoryRequest;
-}
-
 async function sendQuestion(text) {
   const question = text.trim().slice(0, CHAT_TEXT_MAX);
-  if (!question || chatBusy) return;
+  if (!question) return;
   updateChatMode();
   if (!chatUsesAI()) {
     chatInput.value = "";
@@ -2690,33 +3131,7 @@ async function sendQuestion(text) {
     else addMessage("bot", { ...findAnswer(question), note: "Nümunə cavab · hazır məsləhət" });
     return;
   }
-  const version = chatVersion;
-  chatBusy = true;
-  chatSend.disabled = true;
-  chatInput.value = "";
-  await restoreMentorHistory();
-  if (version !== chatVersion) return;
-  addMessage("user", question);
-  const status = showTyping();
-  try {
-    const reply = await sendJson("/api/mentor", {
-      question,
-      evaluation_id: currentAnalysis?.api ? Number(currentAnalysis.id) : null,
-    }, "POST", 180000);
-    if (version !== chatVersion) return;
-    status.remove();
-    addMessage("bot", reply.answer);
-  } catch (error) {
-    if (version !== chatVersion) return;
-    status.remove();
-    addMessage("bot", error.message);
-    if (error.status !== 403 && !chatInput.value) chatInput.value = question;
-  } finally {
-    if (version === chatVersion) {
-      chatBusy = false;
-      chatSend.disabled = false;
-    }
-  }
+  return window.kmMentor?.send(question);
 }
 
 function toggleChat(open) {
@@ -2735,7 +3150,7 @@ function toggleChat(open) {
       const note = chatUsesAI() ? "" : "Hazırda demo rejimdəyəm: AI ilə yox, açar sözlərə görə hazır məsləhətlərlə cavab verirəm. Yazdıqların heç yerə göndərilmir.";
       addMessage("bot", { text: greeting, note });
     }
-    restoreMentorHistory();
+    window.kmMentor?.open();
     chatInput.focus();
   }
 }
@@ -2878,6 +3293,8 @@ document.querySelector("#to-top").addEventListener("click", () => {
   }
   document.querySelector("#cv-privacy-note").textContent = CV_PRIVACY_NOTE;
   document.querySelector("#cv-file-hint").textContent = CV_FILE_HINT;
+  document.querySelector("#cv-choose-file").textContent = "PDF və ya DOCX faylını seç";
+  fileInput.accept = ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   document.querySelector("#faq-privacy-answer").textContent = CV_PRIVACY_FAQ;
   document.querySelector("#reg-pass-hint").textContent = `(min. ${minPasswordLength()} simvol)`;
 
@@ -2920,6 +3337,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
   apiChecked = true;
   renderUser();
   updateView();
+  window.kmAccountIdentity?.googleCallback();
   if (location.hash === "#ai-mentor") toggleChat(true);
 })();
 
@@ -2986,7 +3404,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
 
   function updateParallax() {
     frame = null;
-    if (!canTrackMouse.matches) return;
+    if (reduceMotion || !canTrackMouse.matches) return;
     const rect = hero.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     const x = (mouseX - rect.left) / rect.width;
@@ -3007,6 +3425,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
     visual.style.removeProperty("--rx");
     visual.style.removeProperty("--ry");
   }
+  document.addEventListener("km:motion", resetParallax);
 
   hero.addEventListener("pointermove", (event) => {
     if (event.pointerType !== "mouse" || !canTrackMouse.matches) return;
@@ -3018,7 +3437,6 @@ document.querySelector("#to-top").addEventListener("click", () => {
   canTrackMouse.addEventListener("change", resetParallax);
   wide.addEventListener("change", resetParallax);
 
-  if (!motionOK) return;
 
   // Etiketdə yazı makinası effekti
   const kicker = document.querySelector("#kicker-text");
@@ -3038,7 +3456,7 @@ document.querySelector("#to-top").addEventListener("click", () => {
   let deleting = true;
   let pause = 75; // ilk dəfə ~3 saniyə gözlə
 
-  setInterval(() => {
+  function tick() {
     if (pause > 0) {
       pause--;
       return;
@@ -3057,5 +3475,19 @@ document.querySelector("#to-top").addEventListener("click", () => {
       }
     }
     kicker.textContent = phrase(index).slice(0, length);
-  }, TICK);
+  }
+
+  let timer;
+  function syncKicker() {
+    clearInterval(timer);
+    index = 0;
+    length = phrase(0).length;
+    deleting = true;
+    pause = PAUSE_TICKS;
+    kicker.textContent = phrase(0);
+    if (!reduceMotion) timer = setInterval(tick, TICK);
+  }
+  document.addEventListener("km:motion", syncKicker);
+  document.addEventListener("km:lang", syncKicker);
+  syncKicker();
 })();

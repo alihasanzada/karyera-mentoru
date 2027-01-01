@@ -12,6 +12,7 @@ def create_database_engine():
         return create_engine(
             URL.create("sqlite", database=str(settings.database_path)),
             connect_args={"check_same_thread": False},
+            hide_parameters=True,
         )
     try:
         url = make_url(configured_url)

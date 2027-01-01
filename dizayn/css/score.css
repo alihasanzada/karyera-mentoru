@@ -1,0 +1,4 @@
+main{max-width:540px;margin:8vh auto;padding:20px;text-align:center}
+    .public-score{padding:32px 20px}
+    .score-value{font-size:clamp(48px,15vw,105px);line-height:1.2;font-weight:700;color:var(--primary)}
+    .public-score .btn{margin-top:24px}
