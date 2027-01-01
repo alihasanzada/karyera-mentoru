@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from google import genai
 from google.genai import types
 from fastapi.testclient import TestClient
@@ -13,9 +14,9 @@ from sqlalchemy.pool import StaticPool
 from auth_helpers import verify_login
 
 from app.db.database import Base, get_db
-from app.db.db_models import AnalysisRecord, RoadmapCompletion, RoadmapRecord, UserProfile
+from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, SupportRequest, UserProfile
 from app.main import app
-from app.models.schemas import EvaluationLLMOutput, MatchResponse, MentorReply, RoadmapLLMOutput
+from app.models.schemas import EvaluationLLMOutput, MatchResponse, MentorReply, RoadmapLLMOutput, SkillCheck
 from app.routers import cv, evaluate, mentor, roadmap
 from app.services import ai_analyzer, history
 from app.services.evaluator import assemble_evaluation
@@ -154,6 +155,175 @@ def test_plan_progress_isolation_and_legacy_preservation(api, evaluation, monkey
     assert client.delete(f"/api/history/{daily_id}", cookies=first).status_code == 200
     with factory() as db:
         assert db.scalars(select(RoadmapCompletion)).all() == []
+
+
+def test_roadmap_reset_and_regeneration_preserve_plan_until_success(api, evaluation, monkeypatch):
+    client, factory = api
+    owner = signup(client, "roadmap-actions@example.com")
+    other = signup(client, "roadmap-actions-other@example.com")
+    with factory() as db:
+        daily = history.save_record(db, "user-1", "evaluation", "cv.pdf", evaluation)
+        weekly = history.save_record(db, "user-1", "evaluation", "old.pdf", evaluation)
+        for record_id, payload in ((daily, plan_payload("day", (1, 8, 15))), (weekly, plan_payload("week", (1, 5, 9)))):
+            db.add(RoadmapRecord(client_id="user-1", evaluation_id=record_id, llm_json=json.dumps(payload)))
+        db.commit()
+    base = f"/api/roadmap/{daily}"
+    legacy = f"/api/roadmap/{weekly}"
+    task = f"{base}/tasks/foundation-0"
+    generator = AsyncMock(side_effect=[
+        HTTPException(503, "Service unavailable"),
+        RoadmapLLMOutput.model_validate(plan_payload("day", (3, 10, 17))),
+    ])
+    monkeypatch.setattr(roadmap, "generate_roadmap_plan", generator)
+
+    assert client.put(task, cookies=owner, json={"completed": True}).status_code == 200
+    original = client.get(base, cookies=owner).json()
+    assert client.delete(f"{base}/progress", cookies=other).status_code == 404
+    assert client.post(f"{base}/regenerate", cookies=other).status_code == 404
+    for _ in range(2):
+        response = client.delete(f"{base}/progress", cookies=owner)
+        assert response.status_code == 200
+        body = response.json()
+        assert body["roadmap"] == original["roadmap"]
+        assert body["completed_task_ids"] == []
+        assert not any(task["completed"] for task in body["workspace"]["tasks"])
+    assert client.delete(f"{legacy}/progress", cookies=owner).json()["format"] == "legacy_weekly"
+    assert client.post(f"{legacy}/regenerate", cookies=owner).status_code == 409
+    assert client.put(task, cookies=owner, json={"completed": True}).status_code == 200
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 503
+    assert client.get(base, cookies=owner).json() == original
+
+    updated = client.post(f"{base}/regenerate", cookies=owner)
+    assert updated.status_code == 200
+    assert updated.json()["completed_task_ids"] == []
+    assert updated.json()["roadmap"][0]["tasks"][0]["day"] == 3
+    assert client.get(base, cookies=owner).json() == updated.json()
+    assert generator.await_count == 2
+
+
+def test_roadmap_regeneration_rejects_new_progress_and_disabled_consent(api, evaluation, monkeypatch):
+    client, factory = api
+    owner = signup(client, "roadmap-stale@example.com")
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "cv.pdf", evaluation)
+        record = RoadmapRecord(client_id="user-1", evaluation_id=identifier,
+                               llm_json=json.dumps(plan_payload("day", (1, 8, 15))))
+        db.add(record)
+        db.flush()
+        roadmap_id = record.id
+        db.commit()
+
+    async def complete_while_waiting(_evaluation):
+        with factory() as db:
+            db.add(RoadmapCompletion(roadmap_id=roadmap_id, task_id="foundation-0"))
+            db.commit()
+        return RoadmapLLMOutput.model_validate(plan_payload("day", (3, 10, 17)))
+
+    generator = AsyncMock(side_effect=complete_while_waiting)
+    monkeypatch.setattr(roadmap, "generate_roadmap_plan", generator)
+    base = f"/api/roadmap/{identifier}"
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 409
+    assert client.get(base, cookies=owner).json()["completed_task_ids"] == ["foundation-0"]
+    assert client.put("/api/account/privacy", cookies=owner, json={
+        "allow_cv_processing": False, "mask_contacts": False, "retention_days": None,
+    }).status_code == 200
+    assert client.post(f"{base}/regenerate", cookies=owner).status_code == 403
+    generator.assert_awaited_once()
+
+
+def test_roadmap_workspace_tasks_schedule_bookmarks_and_catalog(api, evaluation):
+    client, factory = api
+    owner = signup(client, "workspace-owner@example.com")
+    other = signup(client, "workspace-other@example.com")
+    evaluation.match.required_skills = [SkillCheck(skill="Python", status="missing", evidence="")]
+    payload = plan_payload("day", (1, 8, 15))
+    payload["gaps"] = [{
+        "skill": "Python", "why_it_matters": "Practice",
+        "resources": [{"title": "Python Tutorial", "provider": "Python", "search_query": "Python official tutorial",
+                       "kind": "docs", "cost": "free"}],
+    }]
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "workspace.pdf", evaluation)
+        db.add(RoadmapRecord(client_id="user-1", evaluation_id=identifier, llm_json=json.dumps(payload)))
+        db.commit()
+
+    base = f"/api/roadmap/{identifier}"
+    endpoint = f"{base}/workspace"
+    initial = client.get(base, cookies=owner).json()["workspace"]
+    current = initial
+
+    def change(kind, **data):
+        nonlocal current
+        response = client.put(endpoint, cookies=owner, json={"kind": kind, "revision": current["revision"], **data})
+        assert response.status_code == 200, response.text
+        current = response.json()["workspace"]
+
+    content = {"title": "My task", "details": "Practice", "note": "Private note", "day": 1, "minutes": 30}
+    assert client.put(endpoint, cookies=other, json={"kind": "add", "task": content, "revision": 0}).status_code == 404
+    change("add", task=content)
+    custom = next(task for task in current["tasks"] if task["custom"])
+    assert client.put(endpoint, cookies=owner, json={"kind": "add", "task": content, "revision": 0}).status_code == 409
+    change("edit", id="foundation-0", task={**content, "title": "Edited task"})
+    change("skip", id="interview-0", skipped=True)
+    change("schedule", schedule={"start_date": "2026-12-30", "daily_minutes": 30})
+    change("redistribute", from_day=2)
+    days = {task["id"]: task["day"] for task in current["tasks"]}
+    assert days["foundation-0"] == 2 and days[custom["id"]] == 3 and days["practice-0"] == 8
+    def mentor_plan():
+        with factory() as db:
+            raw = mentor._contents(db, 1, "Plan?", identifier, False, [])
+        for private in ("Private note", "Edited task", "My task", "2026-12-30"):
+            assert private not in raw
+        return json.loads(raw)["context"]["plan"]
+
+    phases = mentor_plan()["phases"]
+    assert phases[0]["next_period"] == 2 and phases[0]["total"] == 2
+    assert phases[2]["total"] == 0 and phases[2]["next_period"] is None
+    resource_id = initial["resources"][0]["id"]
+    change("bookmark", id=resource_id, bookmarked=True)
+    change("report", id=resource_id, reason="outdated")
+    change("report", id=resource_id, reason="outdated")
+    assert current["resources"][0]["bookmarked"] and current["resources"][0]["reported"]
+
+    change("pause", paused=True)
+    assert mentor_plan()["paused"] is True
+    assert client.put(f"{base}/tasks/{custom['id']}", cookies=owner, json={"completed": True}).status_code == 409
+    change("pause", paused=False)
+    for task_id in ("foundation-0", "practice-0", custom["id"]):
+        assert client.put(f"{base}/tasks/{task_id}", cookies=owner, json={"completed": True}).status_code == 200
+    assert client.get("/api/roadmap/catalog", cookies=owner).json() == [
+        {"evaluation_id": identifier, "title": "workspace.pdf", "paused": False, "completed": True},
+    ]
+    assert client.get("/api/roadmap/catalog", cookies=other).json() == []
+    assert mentor_plan()["phases"][0]["completed"] == 2
+    persisted = client.get(base, cookies=owner).json()["workspace"]
+    assert next(task for task in persisted["tasks"] if task["id"] == custom["id"])["note"] == "Private note"
+    exported = client.get("/api/account/export", cookies=owner).json()
+    assert exported["roadmaps"][0]["workspace"]["edits"][custom["id"]]["note"] == "Private note"
+    with factory() as db:
+        reports = db.scalars(select(SupportRequest)).all()
+        assert len(reports) == 1 and "Python Tutorial" in reports[0].message and reports[0].email is None
+    assert client.delete(f"/api/history/{identifier}", cookies=owner).status_code == 200
+    with factory() as db:
+        assert not db.scalars(select(RoadmapWorkspaceRecord)).all()
+
+
+def test_roadmap_workspace_redistribution_overflow_preserves_schedule(api, evaluation):
+    client, factory = api
+    owner = signup(client, "workspace-capacity@example.com")
+    with factory() as db:
+        identifier = history.save_record(db, "user-1", "evaluation", "capacity.pdf", evaluation)
+        db.add(RoadmapRecord(client_id="user-1", evaluation_id=identifier, llm_json=json.dumps(plan_payload("day", (1, 8, 15)))))
+        db.commit()
+    base = f"/api/roadmap/{identifier}"
+    endpoint = f"{base}/workspace"
+    before = client.put(endpoint, cookies=owner, json={
+        "kind": "schedule", "revision": 0, "schedule": {"start_date": "2026-12-30", "daily_minutes": 15},
+    })
+    assert before.status_code == 200
+    rejected = client.put(endpoint, cookies=owner, json={"kind": "redistribute", "revision": 1, "from_day": 21})
+    assert rejected.status_code == 409
+    assert client.get(base, cookies=owner).json() == before.json()
 
 
 def test_roadmap_requires_an_owned_evaluation_record(api, evaluation):
@@ -400,6 +570,47 @@ def test_delete_and_retention_remove_dependent_plans(api, evaluation, monkeypatc
         assert [r.evaluation_id for r in db.scalars(select(RoadmapRecord))] == [other_id]
 
 
+def test_bulk_history_delete_is_atomic_and_only_removes_owned_evaluations(api, evaluation):
+    client, factory = api
+    endpoint = "/api/history/bulk-delete"
+    assert client.post(endpoint, json={"ids": [1]}).status_code == 401
+    owner = signup(client, "bulk-owner@example.com")
+    other = signup(client, "bulk-other@example.com")
+    with factory() as db:
+        first = history.save_record(db, "user-1", "evaluation", "first.pdf", evaluation, cache_key="a")
+        second = history.save_record(db, "user-1", "evaluation", "second.pdf", evaluation, cache_key="b")
+        untouched = history.save_record(db, "user-2", "evaluation", "other.pdf", evaluation, cache_key="c")
+        match = history.save_record(db, "user-1", "match", "match.pdf", evaluation)
+        for ownership, entry, key in (("user-1", first, "a"), ("user-1", second, "b"), ("user-2", untouched, "c")):
+            plan = RoadmapRecord(client_id=ownership, evaluation_id=entry, llm_json="{}")
+            db.add_all([plan, EvaluationCache(key=key, result_json="{}")])
+            db.flush()
+            db.add(RoadmapCompletion(roadmap_id=plan.id, task_id="task-0"))
+        db.commit()
+
+    for ids in ([], [0], [first, first], [str(first)], list(range(1, 52))):
+        assert client.post(endpoint, cookies=owner, json={"ids": ids}).status_code == 422
+    for invalid in (untouched, match, 9999):
+        assert client.post(endpoint, cookies=owner, json={"ids": [first, invalid]}).status_code == 404
+    assert client.post(endpoint, cookies=other, json={"ids": [first]}).status_code == 404
+    assert client.post(endpoint, cookies=owner, json={"ids": [first, second]},
+                       headers={"Origin": "https://elsewhere.test"}).status_code == 403
+    with factory() as db:
+        assert len(db.scalars(select(RoadmapRecord.id)).all()) == 3
+        assert len(db.scalars(select(RoadmapCompletion.task_id)).all()) == 3
+        assert db.scalars(select(EvaluationCache.key).order_by(EvaluationCache.key)).all() == ["a", "b", "c"]
+        assert db.get(AnalysisRecord, first) is not None
+
+    response = client.post(endpoint, cookies=owner, json={"ids": [second, first]})
+    assert response.status_code == 200 and response.json() == {"deleted": [second, first]}
+    with factory() as db:
+        assert set(db.scalars(select(AnalysisRecord.id))) == {untouched, match}
+        remaining = db.scalars(select(RoadmapRecord)).one()
+        assert remaining.evaluation_id == untouched
+        assert db.scalars(select(RoadmapCompletion.roadmap_id)).all() == [remaining.id]
+        assert db.scalars(select(EvaluationCache.key)).all() == ["c"]
+
+
 def test_history_projects_summaries_and_filters_before_limiting(api, evaluation):
     client, factory = api
     first = signup(client, "first@example.com")
@@ -431,6 +642,35 @@ def test_history_projects_summaries_and_filters_before_limiting(api, evaluation)
     assert [row["id"] for row in filtered] == [own_id]
     assert [row["id"] for row in other] == [other_id]
     assert client.get(f"/api/history/{own_id}", cookies=first).json()["result"] == evaluation.model_dump()
+
+
+def test_edit_saved_analysis_metadata_without_mutating_result_or_filename(api, evaluation):
+    client, factory = api
+    unauthenticated = client.patch("/api/history/1", json={"favorite": True})
+    assert unauthenticated.status_code == 401
+    owner = signup(client, "metadata-owner@example.com")
+    other = signup(client, "metadata-other@example.com")
+    with factory() as db:
+        record_id = history.save_record(db, "user-1", "evaluation", "original.pdf", evaluation)
+        match_id = history.save_record(db, "user-1", "match", "match.pdf", evaluation)
+    path = f"/api/history/{record_id}"
+    assert client.patch(path, cookies=other, json={"title": "Other"}).status_code == 404
+    assert client.patch(f"/api/history/{match_id}", cookies=owner, json={"favorite": True}).status_code == 404
+    for value in ({"title": "x" * 101}, {"title": "  "}, {"favorite": None}, {"favorite": "true"},
+                  {"filename": "changed.pdf"}, {}):
+        assert client.patch(path, cookies=owner, json=value).status_code == 422
+
+    changed = client.patch(path, cookies=owner, json={"title": "  İnkişaf planı  ", "favorite": True})
+    assert changed.status_code == 200
+    assert changed.json()["title"] == "İnkişaf planı" and changed.json()["favorite"] is True
+    listed = client.get("/api/history?kind=evaluation", cookies=owner).json()
+    assert listed == [changed.json()]
+    unchanged = client.get(path, cookies=owner).json()
+    assert unchanged["filename"] == "original.pdf"
+    assert unchanged["result"] == evaluation.model_dump()
+    assert client.patch(path, cookies=owner, json={"title": None}).json()["favorite"] is True
+    final = client.patch(path, cookies=owner, json={"favorite": False}).json()
+    assert final["title"] is None and final["favorite"] is False
 
 
 def test_signup_rules_match_the_site(api):

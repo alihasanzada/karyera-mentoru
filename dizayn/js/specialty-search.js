@@ -9,7 +9,13 @@ function bindSpecialtySearch(input, select, fields, selected, placeholder = "İx
 
   function render(value) {
     const words = fold(input.value).trim().split(/\s+/).filter(Boolean);
-    const matched = catalog.filter((field) => words.every((word) => field.search.includes(word)));
+    const matched = catalog.filter((field) => {
+      if (!words.length) return true;
+      const translate = window.kmT;
+      const localized = translate ? fold([field.name, field.group, field.role]
+        .map(text => text ? translate(text) : "").join(" ")) : "";
+      return words.every(word => field.search.includes(word) || localized.includes(word));
+    });
     const visible = matched.length ? [...matched] : [];
     if (value && !visible.some((field) => field.id === value)) {
       const current = catalog.find((field) => field.id === value);
@@ -33,6 +39,9 @@ function bindSpecialtySearch(input, select, fields, selected, placeholder = "İx
   }
 
   input.addEventListener("input", () => render(select.value));
+  document.addEventListener("km:lang", () => {
+    if (input.isConnected && input.value.trim()) render(select.value);
+  });
   input.form?.addEventListener("reset", () => setTimeout(() => {
     if (input.isConnected) render(select.value);
   }, 0));

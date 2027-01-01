@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -20,6 +22,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: python backend/check_private_artifacts.py
       - run: python -m pip install -r backend/requirements.txt
       - run: python -m pytest -q
         working-directory: backend
@@ -28,9 +31,10 @@ jobs:
         run: |
           npm install --no-save playwright
           npx playwright install --with-deps chromium
-      - name: Responsive UI smoke test (mock API)
+      - name: Workspace UI responsive smoke test
         run: |
           python -m http.server 8765 --bind 127.0.0.1 &
           SERVER_PID=$!
           trap 'kill "$SERVER_PID"' EXIT
+          KM_BASE_URL=http://127.0.0.1:8765 node frontend/tests/workspace-ui.playwright.cjs
           KM_BASE_URL=http://127.0.0.1:8765 KM_MOCK_API=1 node frontend/tests/mobile-layout.playwright.cjs

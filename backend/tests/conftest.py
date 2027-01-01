@@ -7,7 +7,7 @@ from pydantic import SecretStr
 # This runs before pytest imports any API, ORM or provider module during collection.
 os.environ.update(
     DATABASE_PATH=":memory:", DATABASE_URL="", GEMINI_API_KEY="", RENDER="false",
-    EMAIL_PROVIDER="smtp", BREVO_API_KEY="", SMTP_HOST="", SMTP_PASSWORD="",
+    EMAIL_PROVIDER="smtp", BREVO_API_KEY="", SMTP_HOST="", SMTP_PASSWORD="", SECURITY_ALERT_WEBHOOK_URL="",
 )
 
 from app.config import settings

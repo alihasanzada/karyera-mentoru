@@ -101,6 +101,7 @@
       : Promise.resolve();
 
     return Promise.all([fontsReady, loadLogo()]).then(function (res) {
+      if (current !== data) return;
       var logo = res[1];
       var ctx = canvas.getContext("2d");
       var DISPLAY = "'Space Grotesk', 'Segoe UI', sans-serif";
@@ -248,7 +249,7 @@
   }
 
   function shareText(d) {
-    var major = d.major ? " (" + d.major + ")" : "";
+    var major = d.major ? " (" + T(d.major) + ")" : "";
     var lang = window.kmLang ? window.kmLang() : "az";
     if (lang === "en") return "My CV score: " + d.score + "/100" + major + ". I checked my CV with Karyera Mentoru — check yours:";
     if (lang === "ru") return "Мой балл резюме: " + d.score + "/100" + major + ". Я проверил(а) резюме в Karyera Mentoru — проверь и своё:";
@@ -264,15 +265,26 @@
 
   // Nəticə göstəriləndə kart avtomatik çəkilir
   var lastKey = "";
+  window.kmClearResultCard = function () {
+    clearTimeout(refreshTimer);
+    lastKey = "";
+    current = null;
+    img.removeAttribute("src");
+    linkInput.value = "";
+    canvas.getContext("2d").clearRect(0, 0, W, H);
+  };
+
   function refreshCard() {
     resetShareIfChanged();
+    if (document.getElementById("result").hidden) return;
     var data = readResult();
     if (!data.score && !data.bars.length) return;
     var key = JSON.stringify(data);
     if (key === lastKey) return;
     lastKey = key;
     current = data;
-    drawCard(current).then(function () {
+    drawCard(data).then(function () {
+      if (current !== data) return;
       img.src = canvas.toDataURL("image/png");
       resetShareIfChanged();
     });

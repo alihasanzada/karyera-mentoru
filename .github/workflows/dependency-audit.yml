@@ -1,0 +1,33 @@
+name: Dependency audit
+
+on:
+  pull_request:
+    paths:
+      - backend/requirements.txt
+      - .github/workflows/dependency-audit.yml
+  push:
+    paths:
+      - backend/requirements.txt
+      - .github/workflows/dependency-audit.yml
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install the advisory scanner
+        run: python -m pip install pip-audit==2.10.1
+      - name: Audit pinned Python packages
+        run: python -m pip_audit --strict --no-deps --disable-pip -r backend/requirements.txt

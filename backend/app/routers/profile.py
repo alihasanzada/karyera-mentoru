@@ -6,6 +6,7 @@ from app.db.db_models import User, UserProfile
 from app.deps import current_user
 from app.models.schemas import ProfileInput
 from app.services.matcher import ROLES
+from app.services.privacy import lock_account
 
 router = APIRouter(prefix="/api/profile", tags=["Profile"])
 
@@ -31,6 +32,7 @@ def store_profile(db: Session, user_id: int, profile: ProfileInput) -> None:
 def save_profile(profile: ProfileInput, user: User = Depends(current_user), db: Session = Depends(get_db)):
     if profile.field_id and profile.field_id not in ROLES:
         raise HTTPException(422, "Hədəf sahəni siyahıdan seç.")
+    lock_account(db, user.id)
     store_profile(db, user.id, profile)
     db.commit()
     return profile

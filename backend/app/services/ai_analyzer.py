@@ -14,6 +14,7 @@ from pydantic import BaseModel
 
 from app.config import settings
 from app.models.schemas import CVAnalysis
+from app.services.provider_budget import reserve_provider_attempt
 
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 MAX_CV_CHARS = 15000
@@ -104,6 +105,7 @@ async def generate_structured(task: StructuredTask[T], contents: str) -> T:
                 break
             timeout = min(CALL_TIMEOUT, remaining)
 
+            await reserve_provider_attempt()
             started = time.monotonic()
             try:
                 result = await asyncio.wait_for(

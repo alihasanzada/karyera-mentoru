@@ -7,6 +7,7 @@ const vm = require("node:vm");
 const root = fs.readFileSync(path.join(__dirname, "../js/roadmap.js"), "utf8");
 const design = fs.readFileSync(path.join(__dirname, "../../dizayn/js/script.js"), "utf8");
 const readProgress = design.slice(design.indexOf("function readApiPlanState("), design.indexOf("function planMessage("));
+const writeProgress = design.slice(design.indexOf("async function writeApiPlan("), design.indexOf("function generateApiPlan("));
 const onChange = design.slice(design.indexOf('planDaysEl.addEventListener("change"'), design.indexOf("segments.forEach((btn)", design.indexOf('planDaysEl.addEventListener("change"')));
 
 test("both roadmap pages read and update the same server-backed task state", async () => {
@@ -59,7 +60,7 @@ test("both roadmap pages read and update the same server-backed task state", asy
     sendJson: async (url, body, method) => save(url, method, body),
     renderApiPlan() {},
   });
-  vm.runInContext(readProgress + onChange, redesigned);
+  vm.runInContext(readProgress + writeProgress + onChange, redesigned);
   assert.deepEqual(vm.runInContext("readApiPlanState(currentAnalysis)", redesigned), ["foundation-0"]);
   await redesignedListeners.change({ target: redesignedBox });
   assert.deepEqual(vm.runInContext("readApiPlanState(currentAnalysis)", redesigned), []);

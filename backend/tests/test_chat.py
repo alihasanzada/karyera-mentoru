@@ -68,13 +68,14 @@ def test_abusive_request_is_rejected_without_blocking_account(api, monkeypatch):
     monkeypatch.setattr(mentor, "generate_structured", generate)
     for endpoint, payload in [
         ("/api/mentor", {"question": "AXMAQ!"}),
+        ("/api/mentor/conversations/0/messages", {"question": "AXMAQ!"}),
         ("/api/chat", {"messages": [{"role": "user", "text": "axmaq"}]}),
     ]:
         response = client.post(endpoint, cookies=owner, json=payload)
         assert response.status_code == 403
         assert response.json()["detail"] == REJECTION_MESSAGE
         assert "retry-after" not in response.headers
-        assert response.headers["cache-control"] == "no-store"
+        assert response.headers["cache-control"] == "private, no-store"
     assert generate.await_count == 0
     assert client.get("/api/mentor/history", cookies=owner).json() == []
     with factory() as db:

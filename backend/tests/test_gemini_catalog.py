@@ -112,6 +112,10 @@ def test_entire_catalog_through_mocked_sdk_and_real_app(tmp_path, monkeypatch):
         monkeypatch.setattr(ai_analyzer, "_client", sdk)
         monkeypatch.setattr(ai_analyzer, "ROUNDS", 1)
         monkeypatch.setattr(ai_analyzer.settings, "gemini_models", "catalog-test")
+        # The full catalog deliberately runs a day's worth of synthetic traffic in one session.
+        for setting in ("gemini_account_attempts_per_minute", "gemini_account_attempts_per_day",
+                        "gemini_global_attempts_per_day"):
+            monkeypatch.setattr(ai_analyzer.settings, setting, 10_000)
         monkeypatch.setattr(ai_analyzer.settings, "auth_mode", "password")
         previous = None
         try:

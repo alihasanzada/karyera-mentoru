@@ -10,8 +10,8 @@
 
   var LANGS = ["az", "en", "ru"];
   var DICT = window.KM_I18N || { en: {}, ru: {} };
-  var ATTRS = ["placeholder", "aria-label", "title", "alt"];
-  var SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|CODE|PRE)$/;
+  var ATTRS = ["placeholder", "aria-label", "title", "alt", "label"];
+  var SKIP = "script,style,noscript,code,pre,[data-no-i18n]";
 
   // Rəqəmli və dəyişkən mətnlər üçün qaydalar.
   // Hər qayda: [nümunə, ingiliscə, rusca]. Funksiya olanda m = tapılan hissələr,
@@ -25,6 +25,23 @@
     [/^(.+) kimi endir$/, "Download as $1", "Скачать как $1"],
     [/^Kart endirildi \((\w+)\)\.$/, "Card downloaded ($1).", "Карточка скачана ($1)."],
     [/^Yenidən göndər \((\d+) san\.\)$/, "Resend ($1 s)", "Отправить снова ($1 с)"],
+    [/^Kodu yenidən göndər \((\d+) s\)$/, "Resend code ($1 s)", "Отправить код повторно ($1 с)"],
+    [/^(.+) \((\d+) san\)$/, function (m, p) { return p(m[1]) + " (" + m[2] + " s)"; },
+      function (m, p) { return p(m[1]) + " (" + m[2] + " с)"; }],
+    [/^\(min\. (\d+) simvol\)$/, "(min. $1 characters)", "(мин. $1 символов)"],
+    [/^Fayl çox böyükdür \(maksimum (\d+) MB\)\.$/, "The file is too large (maximum $1 MB).", "Файл слишком большой (максимум $1 МБ)."],
+    [/^CV maksimum (\d+) səhifə ola bilər\.$/, "Your CV can be up to $1 pages long.", "Резюме может содержать не более $1 страниц."],
+    [/^Maksimum müraciət sayına çatdın \((\d+)\)\. Köhnələrini sil\.$/, "You have reached the application limit ($1). Delete older applications.", "Достигнут лимит откликов ($1). Удалите старые отклики."],
+    [/^Növbəti addım: (.+)$/, "Next step: $1", "Следующий шаг: $1"],
+    [/^(.+) müraciəti silinsin\?$/, "Delete the application for $1?", "Удалить отклик на вакансию «$1»?"],
+    [/^(.+) müraciətini sil$/, "Delete the application for $1", "Удалить отклик на вакансию «$1»"],
+    [/^(.+) üçün status$/, "Status for $1", "Статус отклика на вакансию «$1»"],
+    [/^(.+): analizi sil$/, "Delete analysis: $1", "Удалить анализ: $1"],
+    [/^(.+): seç$/, "Select: $1", "Выбрать: $1"],
+    [/^Həftə (\d+)(?: · (.+))?$/, function (m, p) { return "Week " + m[1] + (m[2] ? " · " + p(m[2]) : ""); },
+      function (m, p) { return "Неделя " + m[1] + (m[2] ? " · " + p(m[2]) : ""); }],
+    [/^Gün (\d+) · (.+)$/, function (m, p) { return "Day " + m[1] + " · " + p(m[2]); },
+      function (m, p) { return "День " + m[1] + " · " + p(m[2]); }],
     [/^(.+) çox qısadır \(minimum (\d*) simvol\)\.$/,
       function (m, p) { return p(m[1]) + " is too short (minimum " + m[2] + " characters)."; },
       function (m, p) { return p(m[1]) + ": слишком коротко (минимум " + m[2] + " символов)."; }],
@@ -121,11 +138,11 @@
   }
 
   function skipped(el) {
-    return !el || SKIP.test(el.tagName) || el.closest("[data-no-i18n]");
+    return !el || el.closest(SKIP);
   }
 
   function doText(node) {
-    if (skipped(node.parentElement)) return;
+    if (skipped(node.parentElement) || node.parentElement.closest("textarea")) return;
     var current = node.nodeValue;
     // Tətbiq mətni dəyişibsə, yeni əsli yadda saxla
     if (!textOrig.has(node) || textLast.get(node) !== current) textOrig.set(node, current);

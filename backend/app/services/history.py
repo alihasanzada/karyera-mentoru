@@ -1,10 +1,21 @@
 from pydantic import BaseModel
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
-from app.db.db_models import AnalysisRecord, EvaluationCache, RoadmapCompletion, RoadmapRecord, ScoreShare, User
+from app.db.db_models import AnalysisRecord, ApplicationRecord, EvaluationCache, MentorConversation, RoadmapCompletion, RoadmapRecord, RoadmapWorkspaceRecord, ScoreShare, User
 
 MAX_PER_CLIENT = 50
+
+
+def unlink_deleted_evaluations(db: Session, client_id: str, ids: list[int]) -> None:
+    db.execute(update(ApplicationRecord).where(
+        ApplicationRecord.client_id == client_id, ApplicationRecord.evaluation_id.in_(ids),
+    ).values(evaluation_id=None))
+    if client_id.startswith("user-"):
+        db.execute(update(MentorConversation).where(
+            MentorConversation.user_id == int(client_id.removeprefix("user-")),
+            MentorConversation.evaluation_id.in_(ids),
+        ).values(evaluation_id=None, context_mode="none", revision=MentorConversation.revision + 1))
 
 
 def delete_roadmaps(db: Session, client_id: str, evaluation_ids: list[int]) -> None:
@@ -19,6 +30,7 @@ def delete_roadmaps(db: Session, client_id: str, evaluation_ids: list[int]) -> N
         RoadmapRecord.client_id == client_id, RoadmapRecord.evaluation_id.in_(evaluation_ids),
     )
     db.execute(delete(RoadmapCompletion).where(RoadmapCompletion.roadmap_id.in_(plans)))
+    db.execute(delete(RoadmapWorkspaceRecord).where(RoadmapWorkspaceRecord.roadmap_id.in_(plans)))
     db.execute(delete(RoadmapRecord).where(RoadmapRecord.id.in_(plans)))
 
 
@@ -72,6 +84,7 @@ def save_record(
     if old_ids:
         delete_roadmaps(db, client_id, old_ids)
         delete_analysis_cache(db, client_id, old_ids)
+        unlink_deleted_evaluations(db, client_id, old_ids)
         db.execute(delete(AnalysisRecord).where(AnalysisRecord.id.in_(old_ids)))
     db.commit()
     return record_id

@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const vm = require("node:vm");
 
-const SOURCE = ["email-otp.js", "script.js"]
+const SOURCE = ["email-otp.js", "script.js", "account-security.js", "mentor-conversations.js"]
   .map((file) => fs.readFileSync(path.join(__dirname, "../../dizayn/js", file), "utf8")).join("\n");
 const FIELDS = [{ id: "frontend", name: "Frontend", group: "IT" }, { id: "cybersecurity", name: "Kibertəhlükəsizlik", group: "IT" }];
 const SIGNUP_VALUES = {
@@ -39,6 +39,7 @@ function makeDom() {
     if (!registry.has(key)) registry.set(key, stub(key));
     return registry.get(key);
   };
+  node("mentor-context").elements = { analysis: node("mentor-context-analysis") };
   const selectorKey = (selector) => (selector.startsWith("#") && /^#[\w-]+$/.test(selector) ? selector.slice(1) : selector);
   const authTabs = ["tab-login", "tab-register"];
   const tabPanels = { "tab-login": "panel-login", "tab-register": "panel-register" };
@@ -97,6 +98,33 @@ function backend(signupResponse, requests) {
     return { ok: false, status: 401, json: async () => ({ detail: "Hesabına daxil ol." }) };
   };
 }
+
+test("password recovery checks confirmation and returns to login without creating a session", async () => {
+  const requests = [];
+  const fallback = backend(null, requests);
+  const { node, context } = await setup(async (url, options) => {
+    if (!url.startsWith("/api/auth/password/")) return fallback(url, options);
+    requests.push({url, body: JSON.parse(options.body)});
+    return {ok: true, json: async () => ({resend_after: 60})};
+  });
+  const submit = () => node("security-form").onsubmit({preventDefault() {}});
+  node("login-email").value = "reset@example.test";
+  node("forgot-password").onclick();
+  assert.equal(node("recovery-email").value, "reset@example.test");
+  await submit();
+  assert.equal(node("recovery-resend").disabled, true);
+  assert.equal(node("recovery-code").disabled, false);
+  node("recovery-code").value = "123456";
+  node("new-password").value = "synthetic-test-only";
+  await submit();
+  assert.match(node("security-error").textContent, /uyğun gəlmir/);
+  node("repeat-password").value = node("new-password").value;
+  await submit();
+  assert.equal(requests.filter(r => r.url === "/api/auth/password/reset").length, 1);
+  assert.equal(node("auth-modal").open, true);
+  assert.equal(vm.runInContext("apiUser", context), null);
+  assert.match(node("login-notice").textContent, /yeniləndi/);
+});
 
 test("dizayn signup sends the full profile and opens the login tab after 201", async () => {
   const requests = [];
@@ -248,6 +276,59 @@ function fakeServer(user, requests = []) {
 }
 
 const submitProfile = (app) => app.node("profile-form").listeners.submit[0]({ preventDefault() {} });
+
+test("CV history combines file, specialty and date filters without reordering saved analyses", async () => {
+  const {context} = await setup(backend(null, []));
+  const results = vm.runInContext(`(() => {
+    const entries = [
+      {id:"3", file:"İnkişaf.pdf", title:"Yekun layihə", favorite:true, major:"finance", majorName:"Maliyyə", date:"2026-04-17T12:00:00Z", total:82},
+      {id:"2", file:"Portfolio.pdf", major:"data", majorName:"Data analitika", date:"2026-04-10T12:00:00Z", total:94},
+      {id:"1", file:"İnkişaf-arxiv.pdf", major:"finance", majorName:"Maliyyə", date:"2026-01-15T12:00:00Z", total:98},
+    ];
+    const now = new Date("2026-04-20T12:00:00Z");
+    const ids = (filters = {}) => selectCabinetEntries(entries, {
+      query:"", major:"", days:0, sort:"newest", ...filters,
+    }, now).map(entry => entry.id).join(",");
+    return [ids({query:"inkişaf", major:"finance", days:30}), ids({query:"maliyyə"}),
+      ids({sort:"highest"}), ids({sort:"lowest"}), ids({sort:"oldest"}),
+      ids({query:"portfolio", major:"finance"}), ids({query:"YEKUN", favorites:true}),
+      ids({query:"portfolio", favorites:true}), entries.map(entry => entry.id).join(",")].join("|");
+  })()`, context);
+  assert.equal(results, "3|3,1|1,2,3|3,2,1|1,2,3||3||3,2,1");
+});
+
+test("CV history clears selections hidden by the filters and resets on sign-out", async () => {
+  const {node, context} = await setup(backend(null, []));
+  const count = vm.runInContext(`(() => {
+    historySelected.add("42");
+    historySelected.add("43");
+    historySearch.value = "visible";
+    renderCabinetHistory([
+      {id:"42", file:"visible.pdf", api:true, date:"2026-04-17T12:00:00Z", total:82},
+      {id:"43", file:"hidden.pdf", api:true, date:"2026-04-17T12:00:00Z", total:90},
+    ]);
+    return [...historySelected].join(",");
+  })()`, context);
+  assert.equal(count, "42");
+  assert.equal(node("history-selection-review").disabled, false);
+  assert.equal(node("history-compare").disabled, true);
+  vm.runInContext('historySelected.add("43"); updateHistorySelection()', context);
+  assert.equal(node("history-compare").disabled, false);
+  vm.runInContext('historySelected.add("44"); updateHistorySelection()', context);
+  assert.equal(node("history-compare").disabled, true);
+  vm.runInContext("clearAccountState()", context);
+  assert.equal(vm.runInContext("historySelected.size", context), 0);
+  assert.equal(node("history-selection-review").disabled, true);
+});
+
+test("CV comparison aligns categories by key and leaves absent scores empty", async () => {
+  const {context} = await setup(backend(null, []));
+  const scores = vm.runInContext(`JSON.stringify(comparisonMetrics(
+    {overall_score: 45, categories: [{key:"ats", score:42}, {key:"structure", score:0}]},
+    {overall_score: 67, categories: [{key:"field_fit", score:80}, {key:"ats", score:50}]}
+  ).map(row => row.slice(1)))`, context);
+  assert.deepEqual(JSON.parse(scores), [[45, 67], [0, null], [42, 50], [null, null], [null, 80]]);
+});
 
 test("history and roadmap reads coalesce, and old account data is discarded", async () => {
   const calls = [];
@@ -481,15 +562,15 @@ test("mentor preserves a new draft while history loads", async () => {
   const history = new Promise(resolve => { complete = resolve; });
   const baseline = backend({}, []);
   const app = await setup(async (url, options) => {
-    if (url === "/api/mentor/history") return history;
-    if (url === "/api/mentor") return {ok: true, json: async () => ({answer: "Salam!"})};
+    if (url === "/api/mentor/conversations/0") return history;
+    if (url === "/api/mentor/conversations/0/messages") return {ok: true, json: async () => ({id:1,question:"Salam",answer: "Salam!"})};
     return baseline(url, options);
   });
   vm.runInContext("apiUser={id:1,email:'qa@example.test'}", app.context);
   app.node("chat-input").value = "First question";
   const pending = vm.runInContext("sendQuestion(chatInput.value)", app.context);
   app.node("chat-input").value = "Next draft";
-  complete({ok:true,json:async()=>[]});
+  complete({ok:true,json:async()=>({id:0,title:"Söhbət",turns:[]})});
   await pending;
   assert.equal(app.node("chat-input").value, "Next draft");
 });
@@ -543,23 +624,23 @@ test("mentor rejects only the abusive message and accepts the next normal messag
   const sent = [];
   const baseline = backend({}, []);
   const app = await setup(async (url, options) => {
-    if (url === "/api/mentor/history") return {ok: true, json: async () => []};
-    if (url === "/api/mentor") {
+    if (url === "/api/mentor/conversations/0") return {ok: true, json: async () => ({id:0,title:"Söhbət",turns:[]})};
+    if (url === "/api/mentor/conversations/0/messages") {
       const question = JSON.parse(options.body).question;
       sent.push(question);
       if (question === "axmaq") return {ok:false,status:403,json:async()=>({detail:"Bu mesajı cavablandıra bilmirəm."})};
-      return {ok:true,json:async()=>({answer:"Salam!"})};
+      return {ok:true,json:async()=>({id:1,question,answer:"Salam!"})};
     }
     return baseline(url, options);
   });
   vm.runInContext("apiUser={id:1,email:'qa@example.test'}", app.context);
   await vm.runInContext("sendQuestion('axmaq')", app.context);
-  assert.equal(vm.runInContext("chatBusy || chatSend.disabled", app.context), false);
+  assert.equal(vm.runInContext("chatSend.disabled", app.context), false);
   assert.equal(app.node("chat-input").value, "");
   assert.equal(vm.runInContext("apiUser.id", app.context), 1);
   await vm.runInContext("sendQuestion('Salam')", app.context);
   assert.deepEqual(sent, ["axmaq", "Salam"]);
-  assert.equal(vm.runInContext("chatBusy || chatSend.disabled", app.context), false);
+  assert.equal(vm.runInContext("chatSend.disabled", app.context), false);
 });
 
 test("demo mentor rejects profanity without preventing the next question", async () => {

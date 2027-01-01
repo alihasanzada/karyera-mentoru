@@ -12,3 +12,8 @@ def backfill_analysis_privacy(engine: Engine) -> None:
             connection.execute(text("DELETE FROM evaluation_cache"))
         if "consent_version" not in columns:
             connection.execute(text("ALTER TABLE analyses ADD COLUMN consent_version VARCHAR(32)"))
+        add = "ADD COLUMN IF NOT EXISTS" if connection.dialect.name == "postgresql" else "ADD COLUMN"
+        if "title" not in columns:
+            connection.execute(text(f"ALTER TABLE analyses {add} title VARCHAR(100)"))
+        if "favorite" not in columns:
+            connection.execute(text(f"ALTER TABLE analyses {add} favorite BOOLEAN"))

@@ -40,6 +40,8 @@ async function run(width, height) {
     });
     const page = await context.newPage();
     page.setDefaultTimeout(10000);
+    const pageErrors = [];
+    page.on("pageerror", error => pageErrors.push(error.message));
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       return url.origin === base.origin || url.protocol === "data:"
@@ -96,6 +98,7 @@ async function run(width, height) {
     await page.locator("#chat-input").fill("axmaq");
     await activate(".chat-send");
     const lastBotMessage = page.locator("#chat-log .msg-bot").last();
+    await page.waitForFunction(() => Array.from(document.querySelectorAll("#chat-log .msg-bot")).some(el => el.innerText.includes("təhqir və söyüş olmadan")));
     assert.match(await lastBotMessage.innerText(), /təhqir və söyüş olmadan/);
     assert.equal(await page.locator(".chat-send").isEnabled(), true);
     assert.equal(await page.locator("#chat-panel").isVisible(), true);
@@ -107,6 +110,7 @@ async function run(width, height) {
     await fit(page, "#chat-panel");
     await activate("#chat-close");
     await page.locator("#chat-panel").waitFor({ state: "hidden" });
+    assert.deepEqual(pageErrors, [], "Unexpected browser JavaScript errors");
     console.log(`PASS ${width}×${height}: layout, AZ/EN/RU, theme, login, chat`);
     await context.close();
   } finally {
