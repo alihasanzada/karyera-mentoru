@@ -3172,14 +3172,6 @@ document.querySelector("#chat-close").addEventListener("click", () => {
   chatFab.focus();
 });
 
-document.querySelector("#chat-history").addEventListener("click", async () => {
-  if (!apiUser) {
-    addMessage("bot", "Söhbət tarixçəsini görmək üçün hesabına daxil ol.");
-    return;
-  }
-  await restoreMentorHistory();
-  chatLog.scrollTop = 0;
-});
 chatForm.addEventListener("submit", (event) => {
   event.preventDefault();
   sendQuestion(chatInput.value);
