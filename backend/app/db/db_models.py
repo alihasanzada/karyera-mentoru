@@ -85,6 +85,7 @@ class UserProfile(Base):
 
 
 class MentorBlock(Base):
+    # Legacy table kept intact for rollback; new moderation never reads or writes it.
     __tablename__ = "mentor_blocks"
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)
     blocked_until: Mapped[datetime] = mapped_column(DateTime)

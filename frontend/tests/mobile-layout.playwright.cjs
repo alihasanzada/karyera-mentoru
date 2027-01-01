@@ -93,6 +93,16 @@ async function run(width, height) {
     await activate("#chat-fab");
     await page.locator("#chat-panel").waitFor({ state: "visible" });
     await fit(page, "#chat-panel");
+    await page.locator("#chat-input").fill("axmaq");
+    await activate(".chat-send");
+    const lastBotMessage = page.locator("#chat-log .msg-bot").last();
+    assert.match(await lastBotMessage.innerText(), /təhqir və söyüş olmadan/);
+    assert.equal(await page.locator(".chat-send").isEnabled(), true);
+    assert.equal(await page.locator("#chat-panel").isVisible(), true);
+    await page.locator("#chat-input").fill("Salam");
+    await activate(".chat-send");
+    assert.doesNotMatch(await lastBotMessage.innerText(), /təhqir və söyüş olmadan/);
+    assert.equal(await page.locator("#chat-panel").isVisible(), true);
     await activate("#chat-full");
     await fit(page, "#chat-panel");
     await activate("#chat-close");

@@ -1585,7 +1585,7 @@ Object.assign(window.KM_I18N.en, {
   "AI tövsiyələrini tətbiq etməzdən əvvəl özün yoxla.": "Check AI recommendations before using them.",
   "Başqa istifadəçinin hesabına icazəsiz daxil olma və xidmətin işini pozma.": "Do not access another user's account without permission or disrupt the service.",
   "Beta funksiyaları dəyişə və müvəqqəti əlçatmaz ola bilər.": "Beta features may change or be temporarily unavailable.",
-  "AI Mentor-da təhqir və söyüş aşkarlandıqda hesab üzrə çat 24 saat bloklanır (digər funksiyalar açıq qalır).": "Detected insults or profanity block account chat for 24 hours; other features remain available.",
+  "AI Mentor-da təhqir və söyüş aşkarlandıqda yalnız həmin mesaj rədd edilir. Hesab və çat açıq qalır.": "Only messages containing insults or profanity are rejected. The account and chat stay available.",
   "Hesab açarkən bu məlumatları oxuduğunu və şərtlərlə razılaşdığını təsdiqləyirsən. CV analizi üçün ayrıca razılıq tələb olunur.": "By creating an account you confirm that you read and agree to these terms. CV analysis requires separate consent.",
   "Aylıq": "Monthly",
   "İllik": "Yearly",
@@ -1597,7 +1597,8 @@ Object.assign(window.KM_I18N.en, {
   "Linki ləğv et": "Revoke link",
   "Azərbaycanda vakansiya platformaları": "Job platforms in Azerbaijan",
   "İnkişaf üçün 10 tövsiyə olunan resurs": "10 recommended learning resources",
-  "Hörmətli ünsiyyət: təhqir və söyüş 24 saatlıq AI Mentor blokuna səbəb ola bilər.": "Respectful communication: insults and profanity may lead to a 24-hour AI Mentor block."
+  "Bu mesajı cavablandıra bilmirəm. Zəhmət olmasa, təhqir və söyüş olmadan yenidən yaz.": "I cannot answer this message. Please try again without insults or profanity.",
+  "Hörmətli ünsiyyət: təhqir və söyüş olan mesajlar rədd edilir. Hesab bloklanmır.": "Respectful communication: messages with insults or profanity are rejected. Your account is not blocked."
 });
 Object.assign(window.KM_I18N.ru, {
   "Məxfilik və istifadə şərtləri | Karyera Mentoru": "Конфиденциальность и условия | Karyera Mentoru",
@@ -1616,7 +1617,7 @@ Object.assign(window.KM_I18N.ru, {
   "AI tövsiyələrini tətbiq etməzdən əvvəl özün yoxla.": "Проверяйте рекомендации ИИ перед применением.",
   "Başqa istifadəçinin hesabına icazəsiz daxil olma və xidmətin işini pozma.": "Не входите в чужой аккаунт без разрешения и не нарушайте работу сервиса.",
   "Beta funksiyaları dəyişə və müvəqqəti əlçatmaz ola bilər.": "Бета-функции могут изменяться и временно быть недоступны.",
-  "AI Mentor-da təhqir və söyüş aşkarlandıqda hesab üzrə çat 24 saat bloklanır (digər funksiyalar açıq qalır).": "При обнаружении оскорблений или брани чат аккаунта блокируется на 24 часа; другие функции доступны.",
+  "AI Mentor-da təhqir və söyüş aşkarlandıqda yalnız həmin mesaj rədd edilir. Hesab və çat açıq qalır.": "При обнаружении оскорблений или брани отклоняется только это сообщение. Аккаунт и чат остаются доступны.",
   "Hesab açarkən bu məlumatları oxuduğunu və şərtlərlə razılaşdığını təsdiqləyirsən. CV analizi üçün ayrıca razılıq tələb olunur.": "Создавая аккаунт, вы подтверждаете, что прочитали условия и согласны с ними. Для анализа резюме требуется отдельное согласие.",
   "Aylıq": "Ежемесячно",
   "İllik": "Ежегодно",
@@ -1628,5 +1629,6 @@ Object.assign(window.KM_I18N.ru, {
   "Linki ləğv et": "Отозвать ссылку",
   "Azərbaycanda vakansiya platformaları": "Платформы вакансий в Азербайджане",
   "İnkişaf üçün 10 tövsiyə olunan resurs": "10 рекомендуемых ресурсов для развития",
-  "Hörmətli ünsiyyət: təhqir və söyüş 24 saatlıq AI Mentor blokuna səbəb ola bilər.": "Уважительное общение: оскорбления и брань могут привести к блокировке AI Mentor на 24 часа."
+  "Bu mesajı cavablandıra bilmirəm. Zəhmət olmasa, təhqir və söyüş olmadan yenidən yaz.": "Я не могу ответить на это сообщение. Пожалуйста, напишите без оскорблений и брани.",
+  "Hörmətli ünsiyyət: təhqir və söyüş olan mesajlar rədd edilir. Hesab bloklanmır.": "Уважительное общение: сообщения с оскорблениями или бранью отклоняются. Аккаунт не блокируется."
 });

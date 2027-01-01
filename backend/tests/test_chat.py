@@ -58,24 +58,51 @@ def test_chat_ai_error_is_forwarded(api, monkeypatch):
     assert response.json()["detail"] == "AI xidməti hazırda əlçatan deyil."
 
 
-def test_abuse_blocks_only_this_account_for_24_hours(api, monkeypatch):
-    from datetime import timedelta
-    from app.services import mentor_moderation
-    client, _ = api
-    owner = signup(client, "blocked@example.com")
+def test_abusive_request_is_rejected_without_blocking_account(api, monkeypatch):
+    from app.db.db_models import MentorBlock
+    from app.services.mentor_moderation import REJECTION_MESSAGE
+    client, factory = api
+    owner = signup(client, "moderation@example.com")
     other = signup(client, "other-chat@example.com")
     generate = AsyncMock(return_value=MentorReply(answer="Salam!"))
     monkeypatch.setattr(mentor, "generate_structured", generate)
-    now = mentor_moderation._now()
-    monkeypatch.setattr(mentor_moderation, "_now", lambda: now)
-    first = client.post("/api/mentor", cookies=owner, json={"question": "axmaq"})
-    assert first.status_code == 403 and "24 saat" in first.json()["detail"]
-    assert int(first.headers["retry-after"]) >= 86400
-    assert client.post("/api/mentor", cookies=owner, json={"question": "Salam"}).status_code == 403
+    for endpoint, payload in [
+        ("/api/mentor", {"question": "AXMAQ!"}),
+        ("/api/chat", {"messages": [{"role": "user", "text": "axmaq"}]}),
+    ]:
+        response = client.post(endpoint, cookies=owner, json=payload)
+        assert response.status_code == 403
+        assert response.json()["detail"] == REJECTION_MESSAGE
+        assert "retry-after" not in response.headers
+        assert response.headers["cache-control"] == "no-store"
     assert generate.await_count == 0
-    assert client.post("/api/mentor", cookies=other, json={"question": "Salam"}).status_code == 200
-    monkeypatch.setattr(mentor_moderation, "_now", lambda: now + timedelta(days=1, seconds=1))
-    assert client.post("/api/mentor", cookies=owner, json={"question": "Python"}).status_code == 200
+    assert client.get("/api/mentor/history", cookies=owner).json() == []
+    with factory() as db:
+        assert db.query(MentorBlock).count() == 0
+    assert client.post("/api/mentor", cookies=owner, json={"question": "Salam"}).status_code == 200
+    assert client.post("/api/chat", cookies=owner, json=QUESTION).status_code == 200
+    assert client.post("/api/mentor", cookies=other, json={"question": "Python"}).status_code == 200
+    assert generate.await_count == 3
+    assert len(client.get("/api/mentor/history", cookies=owner).json()) == 2
+
+
+def test_legacy_active_block_does_not_prevent_normal_messages(api, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    from sqlalchemy import select
+    from app.db.db_models import MentorBlock, User
+    client, factory = api
+    owner = signup(client, "legacy-block@example.com")
+    with factory() as db:
+        user_id = db.scalar(select(User.id).where(User.email == "legacy-block@example.com"))
+        db.add(MentorBlock(user_id=user_id, blocked_until=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1)))
+        db.commit()
+    generate = AsyncMock(return_value=MentorReply(answer="Salam!"))
+    monkeypatch.setattr(mentor, "generate_structured", generate)
+    assert client.post("/api/mentor", cookies=owner, json={"question": "Salam"}).status_code == 200
+    generate.assert_awaited_once()
+    # Preserve old records for reversible deployment, but do not enforce them.
+    with factory() as db:
+        assert db.get(MentorBlock, user_id) is not None
 
 
 def test_mentor_search_links_are_explicit_search_queries(api, monkeypatch):

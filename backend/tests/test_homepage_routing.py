@@ -26,5 +26,5 @@ def test_redesigned_homepage_revalidates_and_loads_the_consent_aware_script():
             assert page.status_code == 200
             assert page.headers["cache-control"] == "no-cache"
             assert client.get(path, headers={"If-None-Match": page.headers["etag"]}).status_code == 304
-            assert 'src="js/script.js?v=roadmap-2027-1"' in page.text
-        assert client.get("/dizayn/js/script.js?v=roadmap-2027-1").status_code == 200
+            assert 'src="js/script.js?v=mentor-request-2027-1"' in page.text
+        assert client.get("/dizayn/js/script.js?v=mentor-request-2027-1").status_code == 200
