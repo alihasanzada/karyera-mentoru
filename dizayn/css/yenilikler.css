@@ -410,3 +410,25 @@ html[lang="ru"] {
 .plan-resource-box{margin-top:18px;padding:16px;border:1px solid var(--border);border-radius:12px;min-width:0}
 .resource-links{padding-inline-start:22px;display:grid;gap:9px}
 .resource-links a,.plan-resource-box a,.job a{overflow-wrap:anywhere;text-decoration:underline}
+
+/* Small/mobile screens: let content shrink and wrap rather than enlarging the page. */
+@media (max-width: 767px) {
+  .container, .section, .card, .pricing, .price-card, .hero-inner, .hero-visual,
+  .hero-copy, .why-cards, .steps, .partner, .footer-inner, .footer-grid,
+  .plan-top, .plan-resource-box, .cv-form, .field, .chat-history-tools {
+    min-width: 0;
+    max-width: 100%;
+  }
+  :is(.btn, .tab, .link-btn, .km-share-btn, .km-dl-btn, .segment, .price-badge) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+    min-width: 0;
+    text-align: center;
+  }
+  :is(.card, .section, .footer-links, .hero-inner, .chat-panel) {
+    overflow-wrap: anywhere;
+  }
+  .pricing, .steps, .why-cards, .footer-grid { grid-template-columns: minmax(0,1fr); }
+  .chat-history-tools { flex: 0 0 auto; }
+}

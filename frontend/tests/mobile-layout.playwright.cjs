@@ -15,8 +15,13 @@ async function fit(page, selector) {
   const result = await page.locator(selector).evaluate((element) => {
     const box = element.getBoundingClientRect();
     const width = document.documentElement.clientWidth;
+    const offenders = document.documentElement.scrollWidth > width + 1
+      ? Array.from(document.querySelectorAll("body *")).map(el => {
+        const rect = el.getBoundingClientRect();
+        return {tag:el.tagName,id:el.id,cls:String(el.className).slice(0,100),left:Math.round(rect.left),right:Math.round(rect.right),text:(el.textContent||"").trim().slice(0,70)};
+      }).filter(e => e.right > width + 1 && e.left < width).slice(0,18) : [];
     return { left: box.left, right: box.right, width,
-      scrollWidth: document.documentElement.scrollWidth };
+      scrollWidth: document.documentElement.scrollWidth, offenders };
   });
   assert.ok(result.scrollWidth <= result.width + 1, JSON.stringify(result));
   assert.ok(result.left >= -1 && result.right <= result.width + 1, JSON.stringify(result));
