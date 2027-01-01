@@ -2674,7 +2674,7 @@ function renderCabinetHistory(entries) {
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn btn-ghost";
-      edit.textContent = "Redaktə et (TEMPORARY)";
+      edit.textContent = "Redaktə et";
       edit.addEventListener("click", () => openHistoryEditor(entry));
       actionTd.appendChild(edit);
       const remove = document.createElement("button");
