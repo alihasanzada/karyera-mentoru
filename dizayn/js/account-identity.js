@@ -26,7 +26,7 @@
 
   async function googleStatus() {
     google = await api("/api/auth/google/status");
-    byId("google-label").textContent = google.enabled ? "Google ilə daxil ol (TEMPORARY)" : "Google ilə davam et · Tezliklə";
+    byId("google-label").textContent = google.enabled ? "Google ilə daxil ol" : "Google ilə davam et · Tezliklə";
     byId("account-google-settings").hidden = !google.enabled && !google.linked;
     byId("account-google-submit").textContent = google.linked ? "Google bağlantısını sil" : "Google hesabını bağla";
     return google;

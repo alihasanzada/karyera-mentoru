@@ -121,12 +121,12 @@
       if (item.notes) row.append(text("p", item.notes));
       if (item.interview_feedback) {
         const feedback = document.createElement("details");
-        feedback.append(text("summary", "Müsahibə rəyi (TEMPORARY)"), text("p", item.interview_feedback));
+        feedback.append(text("summary", "Müsahibə rəyi"), text("p", item.interview_feedback));
         row.append(feedback);
       }
       const linked = evaluations.get(item.evaluation_id);
       if (linked) {
-        const cv = text("button", "Əlaqəli CV analizini aç (TEMPORARY)");
+        const cv = text("button", "Əlaqəli CV analizini aç");
         cv.type = "button";
         cv.className = "btn btn-ghost";
         cv.addEventListener("click", () => {
@@ -187,7 +187,7 @@
       edit.addEventListener("click", () => {
         if (canDiscard()) setEditor(item);
       });
-      const archive = text("button", item.archived ? "Bərpa et (TEMPORARY)" : "Arxivlə (TEMPORARY)");
+      const archive = text("button", item.archived ? "Bərpa et" : "Arxivlə");
       archive.className = "btn btn-ghost";
       archive.type = "button";
       archive.addEventListener("click", () => {
@@ -387,8 +387,8 @@
     if (matches.length && (event.submitter !== saveDuplicate || key !== warnedKey)) {
       warnedKey = key;
       duplicateMessage.textContent = matches.every(item => item.archived)
-        ? "Bu şirkət və vəzifə üzrə müraciət arxivdə var. (TEMPORARY)"
-        : "Bu şirkət və vəzifə üzrə müraciət artıq siyahıda var. (TEMPORARY)";
+        ? "Bu şirkət və vəzifə üzrə müraciət arxivdə var."
+        : "Bu şirkət və vəzifə üzrə müraciət artıq siyahıda var.";
       duplicateWarning.hidden = false;
       saveDuplicate.focus();
       return;

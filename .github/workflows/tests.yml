@@ -27,3 +27,13 @@ jobs:
       - run: python -m pytest -q
         working-directory: backend
       - run: node --test frontend/tests/*.test.cjs
+      - name: Install browser test tools
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Workspace UI responsive smoke test
+        run: |
+          python -m http.server 8765 --bind 127.0.0.1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID"' EXIT
+          KM_BASE_URL=http://127.0.0.1:8765 node frontend/tests/workspace-ui.playwright.cjs
